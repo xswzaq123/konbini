@@ -67,8 +67,6 @@ namespace Konbini
                 return Ffmpeg.Frame(p, at, box) ?? ImageUtil.IconThumb(p, box);
             };
 
-            var editor = new TrimEditor();
-            panel.SetSidePane(editor, 34);
             Action<string> showRange = p =>
             {
                 double[] r; ProbeInfo i;
@@ -76,49 +74,7 @@ namespace Konbini
                 bool whole = r[0] <= 0.001 && r[1] >= i.Duration - 0.001;
                 panel.ReportProgress(p, whole ? "Whole video (set In / Out)" : "Keep " + Trim.Format(r[0]) + " – " + Trim.Format(r[1]) + " (" + Trim.Format(r[1] - r[0]) + ")");
             };
-            editor.RangeChanged += (p, a, b) => { ranges[p] = new[] { a, b }; showRange(p); };
-
-            // Open the selected video (or the first one) in the editor.
-            string loading = null;
-            Action<string> open = p =>
-            {
-                if (p == null) { editor.Clear(); return; }
-                if (p.Equals(editor.CurrentPath, StringComparison.OrdinalIgnoreCase) || p.Equals(loading, StringComparison.OrdinalIgnoreCase)) return;
-                if (!Ffmpeg.Available) { editor.ShowNeedsEngine(() => { if (Konbini.Deps.DepPrompt.Ensure(panel, Ffmpeg.Dep)) { editor.CurrentPath = null; loading = null; editor.Clear(); } }); return; }
-                loading = p;
-                editor.ShowMessage("Opening " + Path.GetFileName(p) + "…");
-                ThreadPool.QueueUserWorkItem(_ =>
-                {
-                    ProbeInfo info = null; string error = null;
-                    try { if (!infos.TryGetValue(p, out info)) infos[p] = info = Ffmpeg.Probe(p); }
-                    catch (Exception ex) { error = ex.Message; }
-                    if (!panel.IsHandleCreated) return;
-                    panel.BeginInvoke((Action)delegate
-                    {
-                        if (loading != p) return;
-                        loading = null;
-                        if (error != null || info == null || !info.HasVideo) { editor.ShowMessage(error ?? "This file has no video in it."); return; }
-                        double[] r;
-                        if (!ranges.TryGetValue(p, out r)) ranges[p] = r = new[] { 0.0, info.Duration };
-                        editor.Load(p, info, r[0], r[1]);
-                    });
-                });
-            };
-            Func<string> selected = () => panel.List.SelectedItems.Cast<ListViewItem>().Select(i => (string)i.Tag).FirstOrDefault();
-            panel.List.SelectedIndexChanged += delegate { var s = selected(); if (s != null) open(s); };
-            panel.ItemsChanged += delegate
-            {
-                var files = panel.Files;
-                foreach (var k in ranges.Keys.ToList()) if (!files.Contains(k, StringComparer.OrdinalIgnoreCase)) { double[] x; ranges.TryRemove(k, out x); }
-                if (editor.CurrentPath != null && !files.Contains(editor.CurrentPath, StringComparer.OrdinalIgnoreCase)) editor.Clear();
-                if (editor.CurrentPath == null && files.Length > 0 && panel.List.Items.Count > 0)
-                {
-                    panel.List.Items[0].Selected = true; panel.List.Items[0].Focused = true;
-                    open(files[0]);
-                }
-            };
-            panel.Disposed += delegate { editor.Clear(); };
-            panel.VisibleChanged += delegate { if (!panel.Visible) editor.Pause(); };
+            var editor = TrimEditor.Attach(panel, infos, ranges, i => new[] { 0.0, i.Duration }, showRange);
 
             bool precise = false;
             panel.BeforeRun = delegate
@@ -155,6 +111,63 @@ namespace Konbini
     {
         public event Action<string, double, double> RangeChanged;
         public string CurrentPath;
+
+        /// <summary>
+        /// Puts an editor beside a batch's list and wires it up: picking a video opens it, the first video added opens automatically,
+        /// and each file's In/Out is kept in <paramref name="ranges"/> (seconds). defaultRange gives a new file's range;
+        /// showRange is called after a range changes (e.g. to show it in the list).
+        /// </summary>
+        public static TrimEditor Attach(BatchImagePanel panel, ConcurrentDictionary<string, ProbeInfo> infos, ConcurrentDictionary<string, double[]> ranges,
+            Func<ProbeInfo, double[]> defaultRange, Action<string> showRange)
+        {
+            var editor = new TrimEditor();
+            panel.SetSidePane(editor, 34);
+            editor.RangeChanged += (p, a, b) => { ranges[p] = new[] { a, b }; if (showRange != null) showRange(p); };
+
+            string loading = null;
+            Action<string> open = p =>
+            {
+                if (p == null) { editor.Clear(); return; }
+                if (p.Equals(editor.CurrentPath, StringComparison.OrdinalIgnoreCase) || p.Equals(loading, StringComparison.OrdinalIgnoreCase)) return;
+                if (!Ffmpeg.Available) { editor.ShowNeedsEngine(() => { if (Konbini.Deps.DepPrompt.Ensure(panel, Ffmpeg.Dep)) { editor.CurrentPath = null; loading = null; editor.Clear(); } }); return; }
+                loading = p;
+                editor.ShowMessage("Opening " + Path.GetFileName(p) + "…");
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    ProbeInfo info = null; string error = null;
+                    try { if (!infos.TryGetValue(p, out info)) infos[p] = info = Ffmpeg.Probe(p); }
+                    catch (Exception ex) { error = ex.Message; }
+                    if (!panel.IsHandleCreated) return;
+                    panel.BeginInvoke((Action)delegate
+                    {
+                        if (loading != p) return;
+                        loading = null;
+                        if (error != null || info == null || !info.HasVideo) { editor.ShowMessage(error ?? "This file has no video in it."); return; }
+                        double[] r;
+                        bool isNew = !ranges.TryGetValue(p, out r);
+                        if (isNew) ranges[p] = r = defaultRange(info);
+                        editor.Load(p, info, r[0], r[1]);
+                        if (isNew && showRange != null) showRange(p);
+                    });
+                });
+            };
+            Func<string> selected = () => panel.List.SelectedItems.Cast<ListViewItem>().Select(i => (string)i.Tag).FirstOrDefault();
+            panel.List.SelectedIndexChanged += delegate { var s = selected(); if (s != null) open(s); };
+            panel.ItemsChanged += delegate
+            {
+                var files = panel.Files;
+                foreach (var k in ranges.Keys.ToList()) if (!files.Contains(k, StringComparer.OrdinalIgnoreCase)) { double[] x; ranges.TryRemove(k, out x); }
+                if (editor.CurrentPath != null && !files.Contains(editor.CurrentPath, StringComparer.OrdinalIgnoreCase)) editor.Clear();
+                if (editor.CurrentPath == null && files.Length > 0 && panel.List.Items.Count > 0)
+                {
+                    panel.List.Items[0].Selected = true; panel.List.Items[0].Focused = true;
+                    open(files[0]);
+                }
+            };
+            panel.Disposed += delegate { editor.Clear(); };
+            panel.VisibleChanged += delegate { if (!panel.Visible) editor.Pause(); };
+            return editor;
+        }
 
         private readonly VideoView view = new VideoView();
         private readonly Timeline timeline = new Timeline();

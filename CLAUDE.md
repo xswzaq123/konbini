@@ -31,6 +31,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Tests:** `tests\videotrim.ps1`. Events raised on worker threads are counted with `Register-ObjectEvent`; `Add-Type` can't reference the exe.
 - **Column fitting:** `FitColumns` shrinks columns towards their preferred width (stored in `Column.Tag`) and hides middle columns in narrow lists. Set `Tag` when changing a column's width.
 
+**Video to GIF** (`src\Video\Gif.cs`, `src\Tools\VideoToGif.cs`):
+- **Range picking** reuses the trimmer's editor through `TrimEditor.Attach`. New videos start with their first 5 s selected.
+- **GIF** uses a one-command two-pass palette (`palettegen` with `stats_mode=diff`, then `paletteuse` with `sierra2_4a` dithering). The stream is selected inside the filter graph: adding `-map` too gives the gif muxer two streams. **WebP** uses `libwebp_anim`.
+- **Size target:** if the result is too big, it's redone smaller (frame rate, then width, and quality for WebP), up to 6 tries; the smallest result is kept.
+- **Tests:** `tests\videogif.ps1`. ffmpeg can't decode animated WebP, so the test reads its RIFF/VP8X/ANMF chunks.
+
 **Video Upscaler** (`src\Video\VideoUpscale.cs`, `src\Tools\VideoUpscaler.cs`):
 - **AI mode streams frames.** `Ffmpeg.StartPipe` decodes raw BGRA to stdout, `AiUpscaler.UpscaleFrame` upscales each frame, and a second ffmpeg reads frames on stdin, encodes the MP4 and copies the source audio. Three threads joined by bounded queues; no temp images.
 - **Fast mode** is a single ffmpeg Lanczos `scale`.

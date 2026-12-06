@@ -190,7 +190,7 @@ namespace Konbini.Video
             }
         }
 
-        private static string Friendly(string err) { return Friendly(err, "compressed"); }
+        private static string Friendly(string err) { return Friendly(err, "processed"); }   // Run is shared by several tools
         internal static string Friendly(string err, string what)
         {
             string e = err.Trim();
