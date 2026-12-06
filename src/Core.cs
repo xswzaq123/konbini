@@ -545,6 +545,7 @@ namespace Konbini
             status = new Label { AutoSize = true, ForeColor = Theme.Muted, Anchor = AnchorStyles.Left, Text = "No images added.", Tag = Theme.MutedTag };
             progress = new SlimProgress { Dock = DockStyle.Fill, Visible = false, Margin = new Padding(8, 0, 12, 0) };
             runBtn = Theme.PrimaryButton(runText);
+            this.runText = runText;
             runRow.Controls.Add(status, 0, 0); runRow.Controls.Add(progress, 1, 0); runRow.Controls.Add(runBtn, 2, 0);
             root.Controls.Add(runRow, 0, 3);
             runPart = runRow;
@@ -571,13 +572,14 @@ namespace Konbini
             clear.Click += delegate { ClearFiles(); };
             List.KeyDown += (s, e) =>
             {
-                if (!runBtn.Enabled) return;
+                if (Busy) return;
                 if (e.KeyCode == Keys.Delete) RemoveItems(List.SelectedItems.Cast<ListViewItem>().ToList());
                 else if (e.Control && e.KeyCode == Keys.A) foreach (ListViewItem it in List.Items) it.Selected = true;
             };
             List.DragEnter += (s, e) => e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
             List.DragDrop += (s, e) => AddPaths((string[])e.Data.GetData(DataFormats.FileDrop));
-            runBtn.Click += delegate { Run(); };
+            // While a run is going, the same button stops it (files in progress are cancelled and their partial output removed).
+            runBtn.Click += delegate { if (Busy) StopRun(); else Run(); };
         }
 
         private Control bottomPart, runPart;
@@ -805,6 +807,8 @@ namespace Konbini
                 {
                     ListViewItem it;
                     if (itemsByPath.TryGetValue(src, out it) && it.ListView != null) it.SubItems[3].Text = text;
+                    // Also in the status line, so long jobs visibly move in thumbnail view too.
+                    if (Busy && !cancelRequested) status.Text = Path.GetFileName(src) + " · " + text;
                 }));
             }
             catch (InvalidOperationException) { }
@@ -831,7 +835,13 @@ namespace Konbini
         /// <summary>Stop after the files in progress and close the window (used when quitting mid-run).</summary>
         public void RequestCancel() { closeWhenStopped = true; cancelRequested = true; status.Text = "Stopping…"; }
         /// <summary>Stop after the files in progress; the window stays open.</summary>
-        public void StopRun() { if (Busy) { cancelRequested = true; status.Text = "Stopping…"; } }
+        public void StopRun()
+        {
+            if (!Busy || cancelRequested) return;
+            cancelRequested = true; status.Text = "Stopping…";
+            runBtn.Enabled = false; runBtn.Text = "Stopping…";
+        }
+        private string runText;
         private volatile bool closeWhenStopped;
 
         /// <summary>Raised on the UI thread after each file: (files done, total).</summary>
@@ -885,7 +895,8 @@ namespace Konbini
         private void SetBusy(bool busy)
         {
             Busy = busy;
-            runBtn.Enabled = !busy;
+            runBtn.Enabled = true;
+            runBtn.Text = busy ? "Stop" : runText;
             foreach (var b in toolbarButtons) b.Enabled = !busy;
             List.AllowDrop = !busy && CanDrop;
             progress.Visible = busy;

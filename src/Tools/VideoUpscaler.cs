@@ -153,6 +153,7 @@ namespace Konbini
                 // Encode to a hidden temp file next to the output, then move it into place; a failed or cancelled run leaves nothing behind.
                 string tmp = Path.Combine(Path.GetDirectoryName(outPath), "." + Path.GetFileNameWithoutExtension(outPath) + ".konbini-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".mp4");
                 int used;
+                panel.ReportProgress(src, o.Ai ? "Starting AI… (first frame takes a few seconds)" : "Starting…");
                 try
                 {
                     used = VideoUpscale.Run(src, tmp, o, info, pr => panel.ReportProgress(src,
