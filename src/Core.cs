@@ -32,6 +32,7 @@ namespace Konbini
                 new VideoCompressorTool(),
                 new VideoTrimmerTool(),
                 new VideoToGifTool(),
+                new VerticalReframeTool(),
                 new VideoUpscalerTool(),
                 new FileConverterTool(),
             };

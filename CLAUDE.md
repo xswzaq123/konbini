@@ -37,6 +37,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Size target:** if the result is too big, it's redone smaller (frame rate, then width, and quality for WebP), up to 6 tries; the smallest result is kept.
 - **Tests:** `tests\videogif.ps1`. ffmpeg can't decode animated WebP, so the test reads its RIFF/VP8X/ANMF chunks.
 
+**Vertical Reframe** (`src\Video\Reframe.cs`, `src\Tools\VerticalReframe.cs`):
+- **Shapes:** 9:16, 1:1, 4:5 or 16:9, at 1080p or 720p.
+- **Fill modes:** Crop, a fixed window positioned per file (`Reframe.CropRect`); Blur, a quarter-size `boxblur` background plus an overlay; Bars, `pad`.
+- **Crop window in the preview:** `TrimEditor.SetCropAspect` / `SetCropCenter` / `CropChanged`. The `VideoView` tells a drag from a click (`Clicked` toggles play).
+- **Find subject** runs the embedded Lite background model on 3 frames and takes the weighted centre of the confident foreground.
+- **Tests:** `tests\videoreframe.ps1` (`-MTA`) uses red/blue split clips, so output colour shows which side was kept.
+
 **Video Upscaler** (`src\Video\VideoUpscale.cs`, `src\Tools\VideoUpscaler.cs`):
 - **AI mode streams frames.** `Ffmpeg.StartPipe` decodes raw BGRA to stdout, `AiUpscaler.UpscaleFrame` upscales each frame, and a second ffmpeg reads frames on stdin, encodes the MP4 and copies the source audio. Three threads joined by bounded queues; no temp images.
 - **Fast mode** is a single ffmpeg Lanczos `scale`.

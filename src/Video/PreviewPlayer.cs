@@ -57,6 +57,16 @@ namespace Konbini.Video
 
         private string Scale { get { return "scale=" + FrameWidth + ":" + FrameHeight; } }
 
+        /// <summary>One frame at t as w×h BGRA bytes (upright), or null if it can't be read.</summary>
+        public static byte[] DecodeFrame(string path, double t, int w, int h)
+        {
+            var buf = new byte[w * h * 4];
+            var args = new List<string> { "-ss", Math.Max(0, t).ToString("0.###", Inv), "-i", Path.GetFullPath(path), "-map", "0:v:0", "-frames:v", "1",
+                "-vf", "scale=" + w + ":" + h, "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1" };
+            using (var p = Ffmpeg.StartPipe(args, false, true))
+                return ReadFull(p.Output, buf) ? buf : null;
+        }
+
         // ---- single frames for scrubbing: the newest request wins ----
         private readonly Thread frameWorker;
         private readonly AutoResetEvent frameWake = new AutoResetEvent(false);

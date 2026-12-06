@@ -64,7 +64,8 @@ namespace Konbini
             { typeof(VideoCompressorTool),   new[] { "0", "Make them smaller to share", "" } },
             { typeof(VideoTrimmerTool),      new[] { "1", "Cut off the start or end", "" } },
             { typeof(VideoToGifTool),        new[] { "2", "Make a looping GIF from a moment", "" } },
-            { typeof(VideoUpscalerTool),     new[] { "3", "Enlarge low-resolution clips with AI", "" } },
+            { typeof(VerticalReframeTool),   new[] { "3", "Make them vertical for Shorts and Reels", "" } },
+            { typeof(VideoUpscalerTool),     new[] { "4", "Enlarge low-resolution clips with AI", "" } },
             { typeof(FileConverterTool),     new[] { "9", "Change their format", "" } },
         };
 
@@ -128,7 +129,7 @@ namespace Konbini
                 else if (kind != null && kind.Category == Category.Video)
                 {
                     a.Videos++; any = true;
-                    foreach (var t in new[] { typeof(VideoCompressorTool), typeof(VideoTrimmerTool), typeof(VideoToGifTool), typeof(VideoUpscalerTool) })
+                    foreach (var t in new[] { typeof(VideoCompressorTool), typeof(VideoTrimmerTool), typeof(VideoToGifTool), typeof(VerticalReframeTool), typeof(VideoUpscalerTool) })
                     { var s = get(t); if (s != null) s.Files.Add(f); }
                 }
                 if (convertible)

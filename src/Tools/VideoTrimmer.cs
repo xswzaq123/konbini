@@ -247,7 +247,8 @@ namespace Konbini
                 c.PreviewKeyDown += (s, e) => { if (IsEditorKey(e.KeyCode)) e.IsInputKey = true; };
             foreach (Control c in keyed)
                 c.KeyDown += (s, e) => { if (HandleKey(e)) { e.Handled = true; e.SuppressKeyPress = true; } };
-            view.Click += delegate { view.Focus(); TogglePlay(false); };
+            view.Clicked += () => { view.Focus(); TogglePlay(false); };
+            view.CropMoved += (cx, cy) => { if (CropChanged != null && CurrentPath != null) CropChanged(CurrentPath, cx, cy); };
             SetEnabled(false);
         }
 
@@ -307,7 +308,19 @@ namespace Konbini
             p.ShowFrameAt(inPoint);
             UpdateLabels();
             tick.Start();
+            if (Loaded != null) Loaded(path);
         }
+
+        // ---- optional crop window (Vertical Reframe): drawn over the picture, dragged to position it ----
+        /// <summary>Raised when the user drags the crop window: (file, centre x, centre y) in 0..1 of the frame.</summary>
+        public event Action<string, double, double> CropChanged;
+        /// <summary>Raised after a video has been opened in the editor.</summary>
+        public event Action<string> Loaded;
+        /// <summary>Shows a crop window of the given shape (e.g. 9:16); 0 hides it.</summary>
+        public void SetCropAspect(int aw, int ah) { view.SetCrop(aw, ah); }
+        public void SetCropCenter(double cx, double cy) { view.SetCropCenter(cx, cy); }
+        public double CropX { get { return view.CropX; } }
+        public double CropY { get { return view.CropY; } }
 
         private void DisposePlayer()
         {
@@ -404,6 +417,67 @@ namespace Konbini
                 BackColor = Color.Black; Cursor = Cursors.Hand;
             }
 
+            /// <summary>A click that wasn't a drag.</summary>
+            public event Action Clicked;
+            public event Action<double, double> CropMoved;
+            private int cropW, cropH;               // crop shape, 0 = no crop window
+            private double cx = 0.5, cy = 0.5;      // crop centre in 0..1 of the frame
+            public double CropX { get { return cx; } }
+            public double CropY { get { return cy; } }
+            private Point downAt; private bool down, dragged;
+            private double downCx, downCy;
+
+            public void SetCrop(int aw, int ah) { cropW = aw; cropH = ah; Cursor = aw > 0 ? Cursors.SizeAll : Cursors.Hand; Invalidate(); }
+            public void SetCropCenter(double x, double y) { cx = Math.Max(0, Math.Min(1, x)); cy = Math.Max(0, Math.Min(1, y)); Invalidate(); }
+
+            private RectangleF PictureRect()
+            {
+                int w = bmp != null ? bmp.Width : pw, h = bmp != null ? bmp.Height : ph;
+                if (w <= 0 || h <= 0) return RectangleF.Empty;
+                float k = Math.Min(ClientSize.Width / (float)w, ClientSize.Height / (float)h);
+                return new RectangleF((ClientSize.Width - w * k) / 2, (ClientSize.Height - h * k) / 2, w * k, h * k);
+            }
+
+            // The crop window in client coordinates (same rule as Reframe.CropRect, in fractions of the picture).
+            private RectangleF CropRectF(RectangleF r, out bool horizontal)
+            {
+                double src = r.Width / Math.Max(1f, r.Height), target = cropW / (double)cropH;
+                horizontal = src > target;
+                double fw = horizontal ? target / src : 1, fh = horizontal ? 1 : src / target;
+                double x0 = Math.Max(0, Math.Min(1 - fw, cx - fw / 2)), y0 = Math.Max(0, Math.Min(1 - fh, cy - fh / 2));
+                return new RectangleF(r.X + (float)(x0 * r.Width), r.Y + (float)(y0 * r.Height), (float)(fw * r.Width), (float)(fh * r.Height));
+            }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                if (e.Button != MouseButtons.Left) return;
+                down = true; dragged = false; downAt = e.Location; downCx = cx; downCy = cy;
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                if (!down || cropW <= 0) return;
+                if (!dragged && Math.Abs(e.X - downAt.X) + Math.Abs(e.Y - downAt.Y) < 4) return;
+                dragged = true;
+                var r = PictureRect(); if (r.Width <= 0) return;
+                bool horizontal; var c = CropRectF(r, out horizontal);
+                // Keep the centre where the window can actually go, so it moves straight away when dragged back.
+                double hw = c.Width / r.Width / 2, hh = c.Height / r.Height / 2;
+                cx = Math.Max(hw, Math.Min(1 - hw, downCx + (e.X - downAt.X) / r.Width));
+                cy = Math.Max(hh, Math.Min(1 - hh, downCy + (e.Y - downAt.Y) / r.Height));
+                Invalidate();
+                if (CropMoved != null) CropMoved(cx, cy);
+            }
+
+            protected override void OnMouseUp(MouseEventArgs e)
+            {
+                base.OnMouseUp(e);
+                if (down && !dragged && Clicked != null) Clicked();
+                down = false;
+            }
+
             public void Clear(int w, int h)
             {
                 lock (gate) { pending = null; pw = w; ph = h; }
@@ -447,6 +521,26 @@ namespace Konbini
                 g.InterpolationMode = InterpolationMode.Bilinear;
                 g.PixelOffsetMode = PixelOffsetMode.Half;
                 g.DrawImage(bmp, r);
+                if (cropW > 0)
+                {
+                    bool horizontal; var c = CropRectF(r, out horizontal);
+                    using (var shade = new SolidBrush(Color.FromArgb(170, 0, 0, 0)))
+                    {
+                        g.FillRectangle(shade, r.X, r.Y, c.X - r.X, r.Height);
+                        g.FillRectangle(shade, c.Right, r.Y, r.Right - c.Right, r.Height);
+                        g.FillRectangle(shade, c.X, r.Y, c.Width, c.Y - r.Y);
+                        g.FillRectangle(shade, c.X, c.Bottom, c.Width, r.Bottom - c.Bottom);
+                    }
+                    using (var guide = new Pen(Color.FromArgb(90, 255, 255, 255), 1))
+                        for (int i = 1; i <= 2; i++)
+                        {
+                            g.DrawLine(guide, c.X + c.Width * i / 3, c.Y, c.X + c.Width * i / 3, c.Bottom);
+                            g.DrawLine(guide, c.X, c.Y + c.Height * i / 3, c.Right, c.Y + c.Height * i / 3);
+                        }
+                    using (var pen = new Pen(Color.White, 2)) g.DrawRectangle(pen, c.X, c.Y, c.Width, c.Height);
+                    TextRenderer.DrawText(g, horizontal ? "◀  drag  ▶" : "▲ drag ▼", Font, Rectangle.Round(new RectangleF(c.X, c.Bottom - 24, c.Width, 20)),
+                        Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                }
             }
 
             protected override void Dispose(bool disposing)
