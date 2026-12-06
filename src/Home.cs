@@ -62,7 +62,8 @@ namespace Konbini
             { typeof(ImageUpscalerTool),     new[] { "2", "Enlarge them with AI", "Upscale" } },
             { typeof(BackgroundRemoverTool), new[] { "3", "Cut out the subject", "Cut out" } },
             { typeof(VideoCompressorTool),   new[] { "0", "Make them smaller to share", "" } },
-            { typeof(VideoUpscalerTool),     new[] { "1", "Enlarge low-resolution clips with AI", "" } },
+            { typeof(VideoTrimmerTool),      new[] { "1", "Cut off the start or end", "" } },
+            { typeof(VideoUpscalerTool),     new[] { "2", "Enlarge low-resolution clips with AI", "" } },
             { typeof(FileConverterTool),     new[] { "9", "Change their format", "" } },
         };
 
@@ -126,7 +127,7 @@ namespace Konbini
                 else if (kind != null && kind.Category == Category.Video)
                 {
                     a.Videos++; any = true;
-                    foreach (var t in new[] { typeof(VideoCompressorTool), typeof(VideoUpscalerTool) })
+                    foreach (var t in new[] { typeof(VideoCompressorTool), typeof(VideoTrimmerTool), typeof(VideoUpscalerTool) })
                     { var s = get(t); if (s != null) s.Files.Add(f); }
                 }
                 if (convertible)

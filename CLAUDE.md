@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor and Video Upscaler. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
+Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer and Video Upscaler. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
 
 ## Commands
 
@@ -23,6 +23,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - `Ffmpeg.Probe` parses `ffmpeg -i`, because ffprobe isn't shipped. Before ffmpeg is installed, the tool's `Describe` falls back to WinRT `GetVideoPropertiesAsync`.
 - `VideoCompress.Templates` holds the quick templates. `BuildArgs` never upscales, forces `yuv420p` and `+faststart`, tags H.265 output as `hvc1`, and does two-pass encodes for the target-size modes.
 - `tests\videocompress.ps1` installs ffmpeg from `models\ffmpeg.exe` if that file is present (it isn't embedded, and is only kept for tests), and otherwise downloads it.
+
+**Video Trimmer** (`src\Video\Trim.cs`, `src\Video\PreviewPlayer.cs`, `src\Tools\VideoTrimmer.cs`):
+- **Preview player:** ffmpeg decodes scaled BGRA frames (at most 960×540, 30 fps) and 48 kHz PCM to pipes. The sound plays through winmm `waveOut` (`WaveOut` class), and its play position is the clock the frames follow. Without sound or an audio device, a stopwatch is the clock. Scrubbing decodes single frames, and the newest request wins. `Frame`/`Ended` fire on worker threads.
+- **Layout:** the editor sits beside the list via `BatchImagePanel.SetSidePane`. In/Out are kept per file and shown in the Result column.
+- **Modes:** Lossless (`-c copy`, keeps the container, starts at the keyframe at or before In) and Precise (H.264/AAC MP4, frame-exact).
+- **Tests:** `tests\videotrim.ps1`. Events raised on worker threads are counted with `Register-ObjectEvent`; `Add-Type` can't reference the exe.
+- **Column fitting:** `FitColumns` shrinks columns towards their preferred width (stored in `Column.Tag`) and hides middle columns in narrow lists. Set `Tag` when changing a column's width.
 
 **Video Upscaler** (`src\Video\VideoUpscale.cs`, `src\Tools\VideoUpscaler.cs`):
 - **AI mode streams frames.** `Ffmpeg.StartPipe` decodes raw BGRA to stdout, `AiUpscaler.UpscaleFrame` upscales each frame, and a second ffmpeg reads frames on stdin, encodes the MP4 and copies the source audio. Three threads joined by bounded queues; no temp images.

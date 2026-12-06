@@ -30,6 +30,7 @@ namespace Konbini
                 new ImageUpscalerTool(),
                 new BackgroundRemoverTool(),
                 new VideoCompressorTool(),
+                new VideoTrimmerTool(),
                 new VideoUpscalerTool(),
                 new FileConverterTool(),
             };
@@ -351,18 +352,29 @@ namespace Konbini
         {
             if (List.View != View.Details || List.Columns.Count == 0) return;
             int avail = List.ClientSize.Width, n = List.Columns.Count;
-            int used = 0; for (int i = 0; i < n - 1; i++) used += List.Columns[i].Width;
-            // Narrow window: give up name-column width (down to 140) before overflowing sideways.
-            if (n > 1 && used + 80 > avail)
+            // Start from the preferred widths (name 260, others as created), then give up width in steps until it fits:
+            // name down to 140, the middle columns down to 60, name down to 90, then the middle columns are hidden
+            // (from the right), and finally the last column goes down to 50.
+            var widths = new int[n];
+            for (int i = 0; i < n - 1; i++)
             {
-                int first = List.Columns[0].Width, nf = Math.Max(140, first - (used + 80 - avail));
-                List.Columns[0].Width = nf; used += nf - first;
+                if (!(List.Columns[i].Tag is int)) List.Columns[i].Tag = List.Columns[i].Width;
+                widths[i] = i == 0 ? 260 : (int)List.Columns[i].Tag;
             }
-            else if (n > 1 && List.Columns[0].Width < 260 && used + 80 + (260 - List.Columns[0].Width) <= avail)
+            int lastMin = 80;
+            Func<int> over = () => { int s = lastMin; for (int i = 0; i < n - 1; i++) s += widths[i]; return s - avail; };
+            Action<int, int> give = (i, min) => { int o = over(); if (o > 0 && widths[i] > min) widths[i] = Math.Max(min, widths[i] - o); };
+            if (n > 1)
             {
-                used += 260 - List.Columns[0].Width; List.Columns[0].Width = 260;  // grow back when room returns
+                give(0, 140);
+                for (int i = n - 2; i >= 1; i--) give(i, 60);
+                give(0, 90);
+                for (int i = n - 2; i >= 1; i--) if (over() > 0) widths[i] = 0;
+                if (over() > 0) lastMin = Math.Max(50, lastMin - over());
             }
-            int w = Math.Max(80, avail - used);
+            int used = 0;
+            for (int i = 0; i < n - 1; i++) { if (List.Columns[i].Width != widths[i]) List.Columns[i].Width = widths[i]; used += widths[i]; }
+            int w = Math.Max(lastMin, avail - used);
             var last = List.Columns[n - 1];
             if (last.Width == w) return;
             last.Width = w;
@@ -394,13 +406,30 @@ namespace Konbini
         // OLE drag & drop only works on STA threads. Konbini.exe's Main is [STAThread]; when the panel is hosted on an MTA
         // thread (e.g. scripts/tests that also use WinRT), registering would throw, so drag & drop is simply turned off.
         private static bool CanDrop { get { return Thread.CurrentThread.GetApartmentState() == ApartmentState.STA; } }
-        public string DetailsHeader { set { List.Columns[1].Text = value; List.Columns[1].Width = 200; FitColumns(); } }
+        public string DetailsHeader { set { List.Columns[1].Text = value; List.Columns[1].Width = 200; List.Columns[1].Tag = 200; FitColumns(); } }
         public string[] Files { get { return files.ToArray(); } }
         public bool WarnOnEmptySuffix = true;
         private Button addFilesBtn;
         private string noun = "image";
         // What the list holds ("image", "file"): used in button and status text.
         public string Noun { get { return noun; } set { noun = value; addFilesBtn.Text = "Add " + value + "s…"; if (dropHint != null) dropHint.Text = "Drag & drop " + value + "s or folders here"; UpdateStatus(); } }
+
+        private TableLayoutPanel root;
+        private Card listCard;
+
+        /// <summary>Shows a pane to the right of the file list (e.g. the trimmer's video preview). listPercent is the list's share of the width.</summary>
+        public void SetSidePane(Control pane, float listPercent)
+        {
+            var split = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+            split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, listPercent));
+            split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100 - listPercent));
+            split.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            root.Controls.Remove(listCard);
+            listCard.Margin = new Padding(0, 4, 6, 0);
+            pane.Dock = DockStyle.Fill; pane.Margin = new Padding(6, 4, 0, 0);
+            split.Controls.Add(listCard, 0, 0); split.Controls.Add(pane, 1, 0);
+            root.Controls.Add(split, 0, 1);
+        }
 
         public BatchImagePanel(string runText, Control options)
         {
@@ -460,6 +489,7 @@ namespace Konbini
             var listCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(10, 8, 6, 8), Margin = new Padding(0, 4, 0, 0) };
             listCard.Controls.Add(List);
             root.Controls.Add(listCard, 0, 1);
+            this.root = root; this.listCard = listCard;
 
             Action<bool> setView = thumbMode =>
             {

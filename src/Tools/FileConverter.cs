@@ -49,7 +49,7 @@ namespace Konbini
 
             var panel = new BatchImagePanel("Convert files", opts) { Suffix = "", WarnOnEmptySuffix = false, Noun = "file" };
             panel.List.Columns[1].Text = "Type";
-            panel.List.Columns[1].Width = 170;
+            panel.List.Columns[1].Width = 170; panel.List.Columns[1].Tag = 170;   // Tag = preferred width for FitColumns
             panel.Accept = f => true;
             panel.Describe = f =>
             {
