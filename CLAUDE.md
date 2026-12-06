@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter and Video Compressor. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
+Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor and Video Upscaler. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
 
 ## Commands
 
@@ -23,6 +23,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - `Ffmpeg.Probe` parses `ffmpeg -i`, because ffprobe isn't shipped. Before ffmpeg is installed, the tool's `Describe` falls back to WinRT `GetVideoPropertiesAsync`.
 - `VideoCompress.Templates` holds the quick templates. `BuildArgs` never upscales, forces `yuv420p` and `+faststart`, tags H.265 output as `hvc1`, and does two-pass encodes for the target-size modes.
 - `tests\videocompress.ps1` installs ffmpeg from `models\ffmpeg.exe` if that file is present (it isn't embedded, and is only kept for tests), and otherwise downloads it.
+
+**Video Upscaler** (`src\Video\VideoUpscale.cs`, `src\Tools\VideoUpscaler.cs`):
+- **AI mode streams frames.** `Ffmpeg.StartPipe` decodes raw BGRA to stdout, `AiUpscaler.UpscaleFrame` upscales each frame, and a second ffmpeg reads frames on stdin, encodes the MP4 and copies the source audio. Three threads joined by bounded queues; no temp images.
+- **Fast mode** is a single ffmpeg Lanczos `scale`.
+- **Output limits:** `FitScale` keeps output within 4K in either orientation, and odd sizes are cropped to even for `yuv420p`.
+- **Speed:** measured on an RTX 3050, about 200 ms per 384 px tile: 480p→2× ≈ 0.85 fps, 720p→2× ≈ 0.6 fps. "Preview a frame…" measures `MsPerTile` for time estimates and warns past 30 min.
+- **Tests:** `tests\videoupscale.ps1` (`-MTA`, `-cpu` optional). In test scripts, a progress callback passed from PowerShell must only be invoked on the calling thread: AI mode does that, but Fast mode reports from ffmpeg's output thread, so pass `$null` there.
 
 **AI upscaler model:** `models\realesr-general-x4v3.onnx` is Real-ESRGAN (BSD-3), embedded into the exe by `build.ps1` and run through the in-box Windows ML (`Windows.AI.winmd`). It was generated once by `tools\export-model.py` in a throwaway Python virtual environment. The ONNX input is fixed at 464×464 (a 384-pixel tile plus a 40-pixel margin, wider than the model's 34-pixel receptive field so there are no seams). `TILE` in the script must match `Tile`/`Margin` in `src\Upscale\AiUpscaler.cs`.
 

@@ -137,7 +137,61 @@ namespace Konbini.Video
             }
         }
 
-        private static string Friendly(string err)
+        /// <summary>Starts ffmpeg with stdin and/or stdout as raw byte pipes (for streaming frames). The dependency stays acquired and the
+        /// process sits in the kill-on-close job until the returned pipe is disposed.</summary>
+        public static Pipe StartPipe(IList<string> args, bool stdin, bool stdout)
+        {
+            var sbArgs = new StringBuilder("-hide_banner -nostdin -nostats -loglevel error");
+            foreach (var a in args) sbArgs.Append(' ').Append(Quote(a));
+            var lease = Konbini.Deps.DepManager.Acquire(Dep);
+            try
+            {
+                var psi = new ProcessStartInfo(ExePath, sbArgs.ToString())
+                {
+                    UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardInput = stdin, RedirectStandardOutput = stdout, RedirectStandardError = true,
+                    StandardErrorEncoding = Encoding.UTF8,
+                };
+                return new Pipe(Process.Start(psi), lease);
+            }
+            catch { lease.Dispose(); throw; }
+        }
+
+        public sealed class Pipe : IDisposable
+        {
+            private readonly Process p;
+            private readonly IDisposable lease;
+            private readonly StringBuilder err = new StringBuilder();
+            internal Pipe(Process p, IDisposable lease)
+            {
+                this.p = p; this.lease = lease;
+                AddToJob(p);
+                lock (running) running.Add(p);
+                p.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (err) { err.AppendLine(e.Data); if (err.Length > 4096) err.Remove(0, err.Length - 4096); } };
+                p.BeginErrorReadLine();
+            }
+            public Stream Input { get { return p.StandardInput.BaseStream; } }
+            public Stream Output { get { return p.StandardOutput.BaseStream; } }
+            public bool HasExited { get { try { return p.HasExited; } catch { return true; } } }
+            public void Kill() { try { if (!p.HasExited) p.Kill(); } catch { } }
+            /// <summary>Waits for exit; throws a friendly error if ffmpeg failed.</summary>
+            public void WaitOk(string what)
+            {
+                p.WaitForExit();
+                if (p.ExitCode != 0) { string e; lock (err) e = err.ToString(); throw new InvalidOperationException(Friendly(e, what)); }
+            }
+            public string ErrorText { get { lock (err) return err.ToString().Trim(); } }
+            public void Dispose()
+            {
+                Kill();
+                try { p.WaitForExit(5000); } catch { }
+                lock (running) running.Remove(p);
+                p.Dispose(); lease.Dispose();
+            }
+        }
+
+        private static string Friendly(string err) { return Friendly(err, "compressed"); }
+        internal static string Friendly(string err, string what)
         {
             string e = err.Trim();
             if (e.IndexOf("No space left", StringComparison.OrdinalIgnoreCase) >= 0) return "The disk is full.";
@@ -147,7 +201,7 @@ namespace Konbini.Video
             if (e.IndexOf("does not contain any stream", StringComparison.OrdinalIgnoreCase) >= 0) return "This file has no video or audio in it.";
             var lines = e.Split('\n');
             string lastLine = lines.Length > 0 ? lines[lines.Length - 1].Trim() : "";
-            return "The video couldn't be compressed" + (lastLine.Length > 0 ? ": " + (lastLine.Length > 200 ? lastLine.Substring(0, 200) : lastLine) : ".");
+            return "The video couldn't be " + what + (lastLine.Length > 0 ? ": " + (lastLine.Length > 200 ? lastLine.Substring(0, 200) : lastLine) : ".");
         }
 
         // Reads stream info from `ffmpeg -i` (ffprobe isn't shipped).

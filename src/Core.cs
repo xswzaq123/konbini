@@ -30,6 +30,7 @@ namespace Konbini
                 new ImageUpscalerTool(),
                 new BackgroundRemoverTool(),
                 new VideoCompressorTool(),
+                new VideoUpscalerTool(),
                 new FileConverterTool(),
             };
         }
