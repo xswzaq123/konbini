@@ -25,6 +25,8 @@ Check 'other hosts and http are refused' ($list[1].ThumbUrl -eq '' -and $list[1]
 Check 'SafeUrl only keeps gamerpower https' ($GP.GetMethod('SafeUrl').Invoke($null, @('https://www.gamerpower.com/x')) -ne '' -and $GP.GetMethod('SafeUrl').Invoke($null, @('file:///C:/Windows/notepad.exe')) -eq '' -and $GP.GetMethod('SafeUrl').Invoke($null, @('https://www.gamerpower.com.evil.example/')) -eq '') ''
 $on = $GP.GetMethod('OnStore')
 Check 'store filters' ($on.Invoke($null, @($zi, 'Epic Games Store')) -and -not $on.Invoke($null, @($zi, 'Steam')) -and $on.Invoke($null, @($list[1], 'Ubisoft')) -and $on.Invoke($null, @($list[2], 'GOG')) -and $on.Invoke($null, @($list[2], 'DRM-Free')) -and $on.Invoke($null, @($list[3], 'Xbox')) -and $on.Invoke($null, @($list[3], 'Switch')) -and $on.Invoke($null, @($zi, ''))) ''
+$so = $GP.GetMethod('StoresOf').Invoke($null, @($list[2])); $names = @($so | % { $GP.GetField('Stores').GetValue($null)[$_][2] })
+Check 'badges for GOG + DRM-free' (($names -join ',') -eq 'GOG,DRM-FREE') ($names -join ',')
 Check 'DLC is not a game' (-not $GP.GetMethod('IsGame').Invoke($null, @($list[1])) -and $GP.GetMethod('IsGame').Invoke($null, @($zi))) ''
 Check 'empty answer parses' ($GP.GetMethod('Parse').Invoke($null, @('{"status":0,"status_message":"No active giveaways"}')).Count -eq 0) ''
 $err = $null; try { $GP.GetMethod('Parse').Invoke($null, @('<html>')) } catch { $err = $_.Exception.InnerException }; Check 'garbage gives a friendly error' ($err -is [IO.InvalidDataException]) ''
@@ -45,9 +47,15 @@ $v = [Activator]::CreateInstance($asm.GetType('Konbini.FreeGamesView')); $form.C
 $sw = [Diagnostics.Stopwatch]::StartNew(); while ($sw.ElapsedMilliseconds -lt 3000 -and $v.Shown -eq $null) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -m 20 }
 Check 'page lists full games by default' ($v.Shown.Count -eq 3) "$($v.Shown.Count)"
 Check 'ending soonest first' ($v.Shown[0].Name -eq 'Zi') $v.Shown[0].Name
-$NP = [Reflection.BindingFlags]'NonPublic,Instance'; $store = $v.GetType().GetField('store', $NP).GetValue($v); $show = $v.GetType().GetField('show', $NP).GetValue($v)
-$show.SelectedIndex = 2; $store.SelectedIndex = 4; [Windows.Forms.Application]::DoEvents()
+$NP = [Reflection.BindingFlags]'NonPublic,Instance'; $show = $v.GetType().GetField('show', $NP).GetValue($v)
+$fgs = $ST.GetField('FreeGameStores').GetValue($null); $savedStores = @($fgs)
+$show.SelectedIndex = 2; $v.PickStores([string[]]@('Ubisoft'))
 Check 'Ubisoft + Everything shows the DLC' ($v.Shown.Count -eq 1 -and $v.Shown[0].Name -eq 'Some Pack') ''
+$v.PickStores([string[]]@('Epic Games Store', 'GOG'))
+Check 'multi-select: Epic + GOG' ($v.Shown.Count -eq 2) "$($v.Shown.Count)"
+$v.PickStores([string[]]@($GP.GetField('Stores').GetValue($null) | % { $_[0] }))
+Check 'every store ticked = all stores' ($fgs.Count -eq 0 -and $v.Shown.Count -eq 4) ''
+$fgs.Clear(); foreach ($n in $savedStores) { [void]$fgs.Add($n) }
 $form.Close(); $GP.GetField('FeedOverride').SetValue($null, $null)
 
 if (-not $offline) {

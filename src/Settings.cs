@@ -26,6 +26,8 @@ namespace Konbini
 
         /// <summary>Favourite tools by name, in the order the user arranged them. Shown in their own sidebar group.</summary>
         public static readonly List<string> FavoriteTools = new List<string>();
+        /// <summary>Stores picked in Free Games (labels from GamerPower.Stores); empty = all stores.</summary>
+        public static readonly HashSet<string> FreeGameStores = new HashSet<string>(StringComparer.Ordinal);
 
         /// <summary>Tools that start turned off; the user turns them on in Settings -> Tools (saved in EnabledTools).</summary>
         public static readonly HashSet<string> DefaultOff = new HashSet<string>(StringComparer.Ordinal) { "Free Games" };
@@ -60,6 +62,7 @@ namespace Konbini
                     else if (k == "bgModel" && System.Text.RegularExpressions.Regex.IsMatch(v, "^[a-z]{1,16}$")) BgModel = v;
                     else if (k == "windowSize" && (v == SizeLarge || v == SizeMedium || v == SizeMaximized || v == SizeRemember)) WindowSize = v;
                     else if (k == "lastMaximized") LastMaximized = v == "1";
+                    else if (k == "freeGameStores") { FreeGameStores.Clear(); foreach (var n in v.Split('|')) if (n.Trim().Length > 0) FreeGameStores.Add(n.Trim()); }
                     else if (k == "favoriteTools") { FavoriteTools.Clear(); foreach (var n in v.Split('|')) { var t = n.Trim(); if (t.Length > 0 && !FavoriteTools.Contains(t)) FavoriteTools.Add(t); } }
                     else if (k == "enabledTools") { EnabledTools.Clear(); foreach (var n in v.Split('|')) if (n.Trim().Length > 0) EnabledTools.Add(n.Trim()); }
                     else if (k == "disabledTools") { DisabledTools.Clear(); foreach (var n in v.Split('|')) if (n.Trim().Length > 0) DisabledTools.Add(n.Trim()); }
@@ -76,17 +79,23 @@ namespace Konbini
 
         public static void Save()
         {
+            SaveQuietly();
+            Theme.Refresh();
+            var h = Changed; if (h != null) h(null, EventArgs.Empty);
+        }
+
+        /// <summary>Writes the file without raising Changed (for small page-level choices that don't affect other pages).</summary>
+        public static void SaveQuietly()
+        {
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
                 File.WriteAllLines(FilePath, new[] { "theme=" + ThemeMode, "defaultView=" + DefaultView, "windowSize=" + WindowSize, "bgModel=" + BgModel,
                     "lastBounds=" + LastBounds.X + "," + LastBounds.Y + "," + LastBounds.Width + "," + LastBounds.Height,
                     "lastMaximized=" + (LastMaximized ? "1" : "0"), "disabledTools=" + string.Join("|", DisabledTools.OrderBy(n => n).ToArray()), "enabledTools=" + string.Join("|", EnabledTools.OrderBy(n => n).ToArray()),
-                    "favoriteTools=" + string.Join("|", FavoriteTools.ToArray()) });
+                    "favoriteTools=" + string.Join("|", FavoriteTools.ToArray()), "freeGameStores=" + string.Join("|", FreeGameStores.OrderBy(n => n).ToArray()) });
             }
             catch { }
-            Theme.Refresh();
-            var h = Changed; if (h != null) h(null, EventArgs.Empty);
         }
     }
 

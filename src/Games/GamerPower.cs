@@ -49,25 +49,41 @@ namespace Konbini.Games
         public const string FeedUrl = "https://www.gamerpower.com/api/giveaways";
         const int MaxFeed = 4 * 1024 * 1024, MaxImage = 2 * 1024 * 1024;
 
-        /// <summary>Stores and platforms for the filter: label shown, then the text to look for in the feed's "platforms".</summary>
+        /// <summary>Stores and platforms for the filter: label shown, the text to look for in the feed's "platforms", the
+        /// badge text drawn on a tile, and the badge colour (each store's own brand colour; drawn, not a logo file).</summary>
         public static readonly string[][] Stores =
         {
-            new[] { "All stores", "" },
-            new[] { "Steam", "Steam" },
-            new[] { "Epic Games Store", "Epic Games Store" },
-            new[] { "GOG", "GOG" },
-            new[] { "Ubisoft", "Ubisoft" },
-            new[] { "EA app", "EA Games|Origin" },
-            new[] { "Battle.net", "Battle.net" },
-            new[] { "itch.io", "Itch.io" },
-            new[] { "DRM-free", "DRM-Free" },
-            new[] { "PlayStation", "PlayStation" },
-            new[] { "Xbox", "Xbox" },
-            new[] { "Nintendo Switch", "Switch" },
-            new[] { "Android", "Android" },
-            new[] { "iPhone and iPad", "iOS" },
-            new[] { "VR", "VR" },
+            new[] { "Steam", "Steam", "STEAM", "#1B2838" },
+            new[] { "Epic Games Store", "Epic Games Store", "EPIC", "#2A2A2A" },
+            new[] { "GOG", "GOG", "GOG", "#86328A" },
+            new[] { "Ubisoft", "Ubisoft", "UBISOFT", "#0070FF" },
+            new[] { "EA app", "EA Games|Origin", "EA", "#FF4747" },
+            new[] { "Battle.net", "Battle.net", "BATTLE.NET", "#148EFF" },
+            new[] { "itch.io", "Itch.io", "ITCH.IO", "#FA5C5C" },
+            new[] { "DRM-free", "DRM-Free", "DRM-FREE", "#4B5563" },
+            new[] { "PlayStation", "PlayStation", "PLAYSTATION", "#0070D1" },
+            new[] { "Xbox", "Xbox", "XBOX", "#107C10" },
+            new[] { "Nintendo Switch", "Switch", "SWITCH", "#E60012" },
+            new[] { "Android", "Android", "ANDROID", "#3DDC84" },
+            new[] { "iPhone and iPad", "iOS", "IOS", "#555555" },
+            new[] { "VR", "VR", "VR", "#7C3AED" },
         };
+
+        /// <summary>Indexes into <see cref="Stores"/> of every store this giveaway is on, in table order.</summary>
+        public static List<int> StoresOf(Giveaway g)
+        {
+            var r = new List<int>();
+            for (int i = 0; i < Stores.Length; i++) if (OnStore(g, Stores[i][1])) r.Add(i);
+            return r;
+        }
+
+        /// <summary>True when the giveaway is on any of the picked stores (labels); none picked = all.</summary>
+        public static bool OnAny(Giveaway g, ICollection<string> labels)
+        {
+            if (labels == null || labels.Count == 0) return true;
+            foreach (var s in Stores) if (labels.Contains(s[0]) && OnStore(g, s[1])) return true;
+            return false;
+        }
 
         /// <summary>Test switch: feed JSON to use instead of downloading.</summary>
         public static string FeedOverride;

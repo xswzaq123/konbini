@@ -140,6 +140,15 @@ namespace Konbini
             }
             protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
             { e.TextColor = e.Item.Enabled ? Text : Muted; base.OnRenderItemText(e); }
+            // the default tick is a dark glyph that vanishes on a dark menu: draw an accent tick instead
+            protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+            {
+                var r = e.ImageRectangle; var g = e.Graphics;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                float s = Math.Min(r.Width, r.Height) * 0.7f, x = r.X + (r.Width - s) / 2, y = r.Y + (r.Height - s) / 2;
+                using (var p = new Pen(Accent, Math.Max(2f, s / 7f)) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round, LineJoin = System.Drawing.Drawing2D.LineJoin.Round })
+                    g.DrawLines(p, new[] { new PointF(x + s * 0.15f, y + s * 0.55f), new PointF(x + s * 0.42f, y + s * 0.8f), new PointF(x + s * 0.88f, y + s * 0.22f) });
+            }
             protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
             { using (var p = new Pen(Border)) e.Graphics.DrawLine(p, 4, e.Item.Height / 2, e.Item.Width - 4, e.Item.Height / 2); }
         }

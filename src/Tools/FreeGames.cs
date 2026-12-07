@@ -24,7 +24,9 @@ namespace Konbini
         static readonly string[] Shows = { "Full games", "DLC and in-game items", "Everything" };
         static readonly string[] Sorts = { "Ending soonest", "Newest", "Most valuable" };
 
-        private readonly ComboBox store, show, sort;
+        private readonly ComboBox show, sort;
+        private readonly Button storeBtn;
+        private readonly ContextMenuStrip storeMenu;
         private readonly Button refresh;
         private readonly Label status;
         private readonly FlowLayoutPanel grid;
@@ -48,12 +50,15 @@ namespace Konbini
             Controls.Add(root);
 
             var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, 0, 0, 4) };
-            store = Combo(GamerPower.Stores.Select(s => s[0]).ToArray(), 170);
+            storeBtn = Theme.SecondaryButton(""); storeBtn.Margin = new Padding(0, 3, 14, 3); storeBtn.AutoSize = true; storeBtn.MinimumSize = new Size(170, 0);
+            storeMenu = StoreMenu();
+            storeBtn.Click += delegate { storeMenu.Show(storeBtn, new Point(0, storeBtn.Height)); };
+            ShowPicked();
             show = Combo(Shows, 190);
             sort = Combo(Sorts, 150);
             refresh = Theme.SecondaryButton("Refresh");
             refresh.Margin = new Padding(4, 3, 0, 3);
-            bar.Controls.Add(Lbl("Store:")); bar.Controls.Add(store);
+            bar.Controls.Add(Lbl("Stores:")); bar.Controls.Add(storeBtn);
             bar.Controls.Add(Lbl("Show:")); bar.Controls.Add(show);
             bar.Controls.Add(Lbl("Sort:")); bar.Controls.Add(sort);
             bar.Controls.Add(refresh);
@@ -66,8 +71,7 @@ namespace Konbini
             grid.AutoScroll = false; grid.HorizontalScroll.Maximum = 0; grid.HorizontalScroll.Visible = false; grid.HorizontalScroll.Enabled = false; grid.AutoScroll = true;
             root.Controls.Add(grid, 0, 2);
 
-            store.SelectedIndex = 0; show.SelectedIndex = 0; sort.SelectedIndex = 0;
-            store.SelectedIndexChanged += delegate { Fill(); };
+            show.SelectedIndex = 0; sort.SelectedIndex = 0;
             show.SelectedIndexChanged += delegate { Fill(); };
             sort.SelectedIndexChanged += delegate { Fill(); };
             refresh.Click += delegate { Load(); };
@@ -81,6 +85,65 @@ namespace Konbini
             var c = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = w, Margin = new Padding(0, 3, 14, 3) };
             c.Items.AddRange(items); return c;
         }
+        /// <summary>A checklist of stores that stays open while ticking. None ticked = all stores. Remembered in settings.</summary>
+        ContextMenuStrip StoreMenu()
+        {
+            var m = Theme.Menu();
+            m.ShowCheckMargin = true;
+            var allItem = new ToolStripMenuItem("All stores");
+            allItem.Click += delegate { Settings.FreeGameStores.Clear(); StoresChanged(m); };
+            m.Items.Add(allItem);
+            m.Items.Add(new ToolStripSeparator());
+            foreach (var s in GamerPower.Stores)
+            {
+                string label = s[0];
+                var it = new ToolStripMenuItem(label) { Tag = label };
+                it.Click += delegate
+                {
+                    if (!Settings.FreeGameStores.Remove(label)) Settings.FreeGameStores.Add(label);
+                    StoresChanged(m);
+                };
+                m.Items.Add(it);
+            }
+            // keep the menu open while picking several; it closes on a click outside or Esc
+            m.Closing += (s, e) => { if (e.CloseReason == ToolStripDropDownCloseReason.ItemClicked) e.Cancel = true; };
+            m.Opening += delegate { Tick(m); };
+            return m;
+        }
+
+        void Tick(ContextMenuStrip m)
+        {
+            foreach (ToolStripItem i in m.Items)
+            {
+                var mi = i as ToolStripMenuItem; if (mi == null) continue;
+                mi.Checked = mi.Tag == null ? Settings.FreeGameStores.Count == 0 : Settings.FreeGameStores.Contains((string)mi.Tag);
+            }
+        }
+
+        void StoresChanged(ContextMenuStrip m)
+        {
+            // ticking every store is the same as all stores
+            if (Settings.FreeGameStores.Count == GamerPower.Stores.Length) Settings.FreeGameStores.Clear();
+            Tick(m); ShowPicked(); Settings.SaveQuietly(); Fill();
+        }
+
+        /// <summary>The button reads "All stores", "Steam", "Steam, GOG" or "Steam +3".</summary>
+        void ShowPicked()
+        {
+            var picked = GamerPower.Stores.Select(s => s[0]).Where(Settings.FreeGameStores.Contains).ToList();
+            string t = picked.Count == 0 ? "All stores" : picked.Count <= 2 ? string.Join(", ", picked) : picked[0] + " +" + (picked.Count - 1);
+            storeBtn.Text = t + "  ▾";
+        }
+
+        /// <summary>Test hook: pick these stores (labels) as if ticked in the menu.</summary>
+        public void PickStores(params string[] labels)
+        {
+            Settings.FreeGameStores.Clear();
+            foreach (var l in labels) Settings.FreeGameStores.Add(l);
+            if (Settings.FreeGameStores.Count == GamerPower.Stores.Length) Settings.FreeGameStores.Clear();
+            ShowPicked(); Fill();
+        }
+
         static Label Lbl(string t) { var l = Ui.L(t); l.Margin = new Padding(0, 9, 6, 0); return l; }
 
         /// <summary>Downloads the list (off the UI thread) and shows it.</summary>
@@ -111,8 +174,7 @@ namespace Konbini
         /// <summary>Applies the filters and sort, and rebuilds the tiles.</summary>
         void Fill()
         {
-            string match = GamerPower.Stores[Math.Max(0, store.SelectedIndex)][1];
-            IEnumerable<Giveaway> q = all.Where(g => GamerPower.OnStore(g, match));
+            IEnumerable<Giveaway> q = all.Where(g => GamerPower.OnAny(g, Settings.FreeGameStores));
             if (show.SelectedIndex == 0) q = q.Where(GamerPower.IsGame);
             else if (show.SelectedIndex == 1) q = q.Where(g => !GamerPower.IsGame(g));
             if (sort.SelectedIndex == 0) q = q.OrderBy(g => g.Ends.HasValue ? 0 : 1).ThenBy(g => g.Ends ?? DateTime.MaxValue).ThenByDescending(g => g.Published);
@@ -135,7 +197,7 @@ namespace Konbini
             grid.ResumeLayout();
             SizeTiles();
             double worth = Shown.Where(GamerPower.IsGame).Sum(g => g.WorthValue);
-            status.Text = Shown.Count == 0 ? (all.Count == 0 ? "No giveaways right now." : "Nothing free for this store right now. Try All stores.")
+            status.Text = Shown.Count == 0 ? (all.Count == 0 ? "No giveaways right now." : "Nothing free on the picked stores right now. Try All stores.")
                 : Shown.Count + (Shown.Count == 1 ? " giveaway" : " giveaways") + (worth >= 1 ? " · about $" + Math.Round(worth).ToString("N0") + " of games" : "")
                   + " · click one to open it in your browser and claim it on the store. Listings from GamerPower.";
             LoadCovers();
@@ -305,6 +367,7 @@ namespace Konbini
                 else using (var b = new SolidBrush(Theme.Input)) g.FillRectangle(b, coverRect);
                 g.Restore(state);
                 using (var p = new Pen(hover ? Theme.Accent : Theme.Border)) g.DrawPath(p, path);
+                DrawBadges(g, GamerPower.StoresOf(Game));
 
                 int x = 12, y = ch + 10, w = Width - 24;
                 int lb = Line(Theme.Bold), ln = Line(Theme.Body);
@@ -325,6 +388,30 @@ namespace Konbini
                 var ec = soon ? Color.FromArgb(251, 146, 60) : Theme.Muted;
                 TextRenderer.DrawText(g, end, Theme.Body, new Rectangle(x + pw + 8, y, Math.Max(0, w - pw - 8), ln), ec,
                     TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            }
+        }
+
+        /// <summary>Store badges in the cover's top-left corner: the store's name on its brand colour, up to 3.</summary>
+        void DrawBadges(Graphics g, List<int> stores)
+        {
+            int x = 8, y = 8, lh = Line(Theme.Small);
+            const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            foreach (int i in stores.Take(3))
+            {
+                string text = GamerPower.Stores[i][2];
+                var c = ColorTranslator.FromHtml(GamerPower.Stores[i][3]);
+                int tw = TextRenderer.MeasureText(g, text, Theme.Small, Size.Empty, f).Width;
+                var r = new Rectangle(x, y, tw + 14, lh + 6);
+                if (r.Right > Width - 8) break;
+                using (var path = Round(r, r.Height / 2))
+                {
+                    using (var b = new SolidBrush(Color.FromArgb(235, c))) g.FillPath(b, path);
+                    using (var p = new Pen(Color.FromArgb(90, 255, 255, 255))) g.DrawPath(p, path);
+                }
+                // light brand colours (Android green) get dark text
+                var fore = c.GetBrightness() > 0.6f && c.G > 180 ? Color.FromArgb(17, 24, 39) : Color.White;
+                TextRenderer.DrawText(g, text, Theme.Small, new Point(r.X + 7, r.Y + 3), fore, f);
+                x = r.Right + 6;
             }
         }
 
