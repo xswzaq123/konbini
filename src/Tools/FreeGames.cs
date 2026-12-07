@@ -214,7 +214,7 @@ namespace Konbini
             int paidCount = liveOnly.Count(GamerPower.WasPaid), freeCount = liveOnly.Count - paidCount;
             if (!showEnded.Checked) inStores = liveOnly;
             var ups = upcoming.Where(g => GamerPower.OnAny(g, Settings.FreeGameStores) && (show.SelectedIndex == 2 || GamerPower.IsGame(g) == (show.SelectedIndex == 0))).ToList();
-            paidTab.Text = "Free to keep (was paid)  " + paidCount; freeTab.Text = "Free releases  " + freeCount;
+            paidTab.Text = "Free to keep  " + paidCount; freeTab.Text = "Free releases  " + freeCount;
             upTab.Text = "Upcoming  " + ups.Count;
             if (tab == 2) q = ups.OrderBy(g => g.StartsAt);
             else q = inStores.Where(g => GamerPower.WasPaid(g) == (tab == 0));
