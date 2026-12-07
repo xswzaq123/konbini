@@ -41,6 +41,29 @@ Check 'variants 1280x720' (@($v | Where-Object { $_.Image.Width -ne 1280 -or $_.
 $v0 = $TM.GetMethod('Make').Invoke($null, [object[]]@($rw, '', $no))
 Check 'variants without text or subject' ($v0.Count -ge 1) "$($v0.Count)"
 
+# Idea engine: batches from genre looks, variations, text hooks.
+$IE = $asm.GetType('Konbini.Thumbs.IdeaEngine'); $SL = $asm.GetType('Konbini.Thumbs.StyleLibrary'); $HK = $asm.GetType('Konbini.Thumbs.Hooks')
+$hooks = $HK.GetMethod('From').Invoke($null, [object[]]@([string]'I tried living on $10 for 30 days', [string]''))
+Check 'hooks from title' (($hooks -contains '$10?!') -and ($hooks -contains '30 DAYS') -and -not ($hooks -match 'TRIED$')) ($hooks[0..5] -join ' | ')
+$pool = New-Object 'System.Collections.Generic.List[Konbini.Thumbs.ThumbStyle]'; $gi = 0
+foreach ($gn in $SL.GetField('Genres').GetValue($null)) { $pool.Add($SL.GetMethod('Make').Invoke($null, [object[]]@($gn, [Random]::new($gi++)))) }
+Check 'genres' ($pool.Count -ge 12) "$($pool.Count)"
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$ideas = $IE.GetMethod('Batch').Invoke($null, [object[]]@($rs, $pool.psobject.BaseObject, $hooks.psobject.BaseObject, [string]'', 8, 7, $null))
+Check 'batch of 8 ideas, 1280x720' ($ideas.Count -eq 8 -and @($ideas | Where-Object { $_.Image.Width -ne 1280 -or $_.Image.Height -ne 720 }).Count -eq 0) "$($sw.ElapsedMilliseconds) ms"
+Check 'ideas use different looks' (@($ideas | ForEach-Object { $_.Style.Genre } | Select-Object -Unique).Count -ge 6) (($ideas | ForEach-Object { $_.Name }) -join '; ')
+$again = $IE.GetMethod('Batch').Invoke($null, [object[]]@($rs, $pool.psobject.BaseObject, $hooks.psobject.BaseObject, [string]'', 8, 8, $null))
+Check 'another seed gives other ideas' ((($ideas | ForEach-Object { $_.Name }) -join ';') -ne (($again | ForEach-Object { $_.Name }) -join ';')) ''
+$own = $IE.GetMethod('Batch').Invoke($null, [object[]]@($rs, $pool.psobject.BaseObject, $hooks.psobject.BaseObject, [string]'MY TEXT', 8, 9, $null))
+Check 'own text used in about half' (@($own | Where-Object { $_.Hook -eq 'MY TEXT' }).Count -ge 3) ''
+$like = $IE.GetMethod('MoreLike').Invoke($null, [object[]]@($rs, $ideas[0], $hooks.psobject.BaseObject, [string]'', 4, 3, $null))
+Check 'more like this keeps the look' ($like.Count -eq 4 -and @($like | Where-Object { $_.Style.Genre -ne $ideas[0].Style.Genre }).Count -eq 0) $ideas[0].Style.Genre
+$refStyle = $asm.GetType('Konbini.Thumbs.StyleReader').GetMethod('Read').Invoke($null, [object[]]@($rs.Canvas, [string]'Strong', $no))
+Check 'reads a look from an example' ($refStyle.FromReference -and $refStyle.Note.Length -gt 0) $refStyle.Note
+$fromRef = $IE.GetMethod('Batch').Invoke($null, [object[]]@($rw, [Konbini.Thumbs.ThumbStyle[]]@($refStyle), $hooks.psobject.BaseObject, [string]'', 3, 1, $null))
+Check 'ideas in an example''s look' ($fromRef.Count -eq 3 -and $fromRef[0].Name -like 'Like Strong*') $fromRef[0].Name
+foreach ($x in @($ideas) + @($again) + @($own) + @($like) + @($fromRef)) { $x.Dispose() }
+
 $out = Join-Path $D 'export.jpg'
 $size = $TV.GetMethod('Save').Invoke($null, [object[]]@($v[0].Image, [string]$out))
 Check 'export under 2 MB' ($size -le 2MB -and (Test-Path $out)) "$size bytes"
@@ -123,6 +146,20 @@ $TV.GetField('viewMode', $NPI).GetValue($view).SelectedIndex = 3; PumpUi 10
 foreach ($w in 1280, 900) {
   $form.Width = $w; PumpUi 8
   $cl = @(Clipped $view); Check "nothing clipped, feed view, width $w" ($cl.Count -eq 0) ($cl -join '; ')
+}
+$TV.GetField('viewMode', $NPI).GetValue($view).SelectedIndex = 0; PumpUi 10
+$vars = $TV.GetField('variants', $NPI).GetValue($view)
+Check 'first batch on open' ($vars.Count -eq 8) "$($vars.Count)"
+$keep = $vars[2]; $keep.Kept = $true
+$TV.GetMethod('MakeVersions', $NPI).Invoke($view, $null); for ($i = 0; $i -lt 200 -and $TV.GetField('variants', $NPI).GetValue($view).Count -ne 9; $i++) { PumpUi 1 }; PumpUi 5
+$vars = $TV.GetField('variants', $NPI).GetValue($view)
+Check 'new ideas keep kept ones' ($vars.Count -eq 9 -and $vars[0] -eq $keep -and $null -ne $keep.Image) "$($vars.Count)"
+$TV.GetMethod('MoreLike', $NPI).Invoke($view, [object[]]@($keep)); for ($i = 0; $i -lt 200 -and $TV.GetField('variants', $NPI).GetValue($view).Count -ne 13; $i++) { PumpUi 1 }; PumpUi 5
+$vars = $TV.GetField('variants', $NPI).GetValue($view)
+Check 'more like this goes right after it' ($vars.Count -eq 13 -and $vars[1].Style.Genre -eq $keep.Style.Genre) "$($vars.Count)"
+foreach ($w in 1280, 900) {
+  $form.Width = $w; PumpUi 8
+  $cl = @(Clipped $view); Check "nothing clipped, idea board, width $w" ($cl.Count -eq 0) ($cl -join '; ')
 }
 $form.Close(); $form.Dispose()
 foreach ($x in $v + $v0) { $x.Dispose() }; $rw.Dispose(); $rs.Dispose(); $noisy.Dispose()

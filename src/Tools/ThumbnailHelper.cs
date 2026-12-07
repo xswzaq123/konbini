@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -18,7 +18,7 @@ namespace Konbini
     {
         public string Name { get { return "Thumbnail Helper"; } }
         public string Category { get { return "Images"; } }
-        public string Description { get { return "Check a YouTube thumbnail against what works (readable text, contrast, a big clear subject) and get improved versions to compare as they'd look on YouTube."; } }
+        public string Description { get { return "Endless thumbnail ideas: your picture redone in the looks of other genres or of thumbnails you like, with text hooks from your title, previewed the way YouTube shows them."; } }
         public Control CreateView() { return new ThumbnailHelperView(); }
     }
 
@@ -56,6 +56,12 @@ namespace Konbini
         private ThumbReport report;
         private List<ThumbVariant> variants = new List<ThumbVariant>();
         private int job;
+        private ComboBox looks;
+        private Button refLinksBtn, refImagesBtn;
+        private Label refLabel;
+        private readonly Dictionary<string, ThumbStyle> refStyles = new Dictionary<string, ThumbStyle>(); // read once per reference
+        private int batches;
+        const int BatchSize = 8, MoreLikeCount = 4;
 
         public ThumbnailHelperView()
         {
@@ -85,20 +91,33 @@ namespace Konbini
             yours.Controls.Add(yoursBody);
             left.Controls.Add(yours, 0, 0);
 
-            var textCard = new Card { Title = "TEXT (OPTIONAL)", Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 0, 0, 8) };
+            var textCard = new Card { Title = "IDEAS", Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 0, 0, 8) };
             var textBody = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
             textBody.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             textBody.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             textBox = new TextBox { Dock = DockStyle.Fill, MaxLength = 60, Margin = new Padding(0, 5, 6, 0) };
-            makeBtn = Theme.PrimaryButton("Make versions");
-            var textHint = Theme.MutedLabel("1–4 words work best, e.g. \"I QUIT\" or \"$5 vs $500\". Leave empty if the picture already has its text.");
+            makeBtn = Theme.PrimaryButton("New ideas");
+            var lookRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true, Margin = new Padding(0, 4, 0, 0) };
+            looks = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
+            looks.Items.Add("Mix of genres");
+            foreach (var n in StyleLibrary.Names) looks.Items.Add(n);
+            looks.Items.Add("Like my examples");
+            looks.SelectedIndex = 0;
+            lookRow.Controls.AddRange(new Control[] { Ui.L("Looks:"), looks });
+            var refRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true, Margin = new Padding(0, 2, 0, 0) };
+            refLabel = Theme.MutedLabel("Examples:"); refLabel.UseMnemonic = false; refLabel.Margin = new Padding(0, 8, 4, 0);
+            refLinksBtn = Theme.SecondaryButton("Add links…"); refImagesBtn = Theme.SecondaryButton("Add images…");
+            refRow.Controls.AddRange(new Control[] { refLabel, refLinksBtn, refImagesBtn });
+            var textHint = Theme.MutedLabel("Each click makes " + BatchSize + " new ideas, with text from your video title or your own. Kept ones stay. For a look you like, add examples and pick \"Like my examples\".");
             textHint.MaximumSize = new Size(380, 0); textHint.UseMnemonic = false;
             textBody.Controls.Add(Ui.Frame(textBox), 0, 0); textBody.Controls.Add(makeBtn, 1, 0);
-            textBody.Controls.Add(textHint, 0, 1); textBody.SetColumnSpan(textHint, 2);
+            textBody.Controls.Add(lookRow, 0, 1); textBody.SetColumnSpan(lookRow, 2);
+            textBody.Controls.Add(refRow, 0, 2); textBody.SetColumnSpan(refRow, 2);
+            textBody.Controls.Add(textHint, 0, 3); textBody.SetColumnSpan(textHint, 2);
             textCard.Controls.Add(textBody);
             left.Controls.Add(textCard, 0, 1);
 
-            var scoreCard = new Card { Title = "SCORE", Dock = DockStyle.Fill, Margin = Padding.Empty };
+            var scoreCard = new Card { Title = "READABILITY CHECK", Dock = DockStyle.Fill, Margin = Padding.Empty };
             // The score sits on the card's heading line, right-aligned, so the list of checks gets the whole body.
             scoreLabel = new Label { AutoSize = true, Font = new Font(Theme.Body.FontFamily, 13f, FontStyle.Bold), Text = "", Anchor = AnchorStyles.Top | AnchorStyles.Right };
             Action placeScore = () => scoreLabel.Location = new Point(scoreCard.ClientSize.Width - scoreCard.Padding.Right - scoreLabel.Width, Math.Max(4, (scoreCard.Padding.Top - scoreLabel.Height) / 2 + 1));
@@ -179,10 +198,14 @@ namespace Konbini
             textBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; makeBtn.PerformClick(); } };
             viewMode.SelectedIndexChanged += delegate { ShowTiles(); };
             darkMode.CheckedChanged += delegate { RefreshCards(); };
-            Ui.Cue(textBox, "e.g. I QUIT");
+            Ui.Cue(textBox, "Your own text (optional)");
+            refLinksBtn.Click += delegate { AddLinks(); };
+            refImagesBtn.Click += delegate { AddImages(); };
+            looks.SelectedIndexChanged += delegate { if (report != null) MakeVersions(); };
             Ui.Cue(titleBox, "Your video title");
             Ui.Cue(channelBox, "Your channel");
             LoadChannel();
+            LoadPicks();
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(tiles, true, null);
             if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
             {
@@ -193,11 +216,12 @@ namespace Konbini
             Theme.Apply(this);
             rowOrders.Add(viewMode.Parent.Controls.Cast<Control>().ToArray());
             rowOrders.Add(titleBox.Parent.Parent.Controls.Cast<Control>().ToArray());
+            rowOrders.Add(looks.Parent.Controls.Cast<Control>().ToArray());
             inlineButtons = new Button[] { makeBtn, iconBtn, shuffleBtn, exportFeedBtn, addLinksBtn, addImagesBtn, clearPicksBtn };
             inputs = new Control[] { textBox, titleBox, channelBox, feedPick, feedSource }; // not viewMode: it keeps its natural height
             FitHeights();
-            HandleCreated += delegate { FitHeights(); };
-            foreach (var cb in new[] { viewMode, feedPick, feedSource }) cb.SizeChanged += delegate { RelayoutBars(); };
+            HandleCreated += delegate { FitHeights(); BeginInvoke((Action)FitHeights); }; // again once the drop-downs have their final height
+            foreach (var cb in new[] { viewMode, feedPick, feedSource, looks }) cb.SizeChanged += delegate { RelayoutBars(); };
             ShowEmpty();
         }
 
@@ -313,8 +337,13 @@ namespace Konbini
             foreach (Control c in titleBox.Parent.Parent.Controls)
                 if (c is Label || c is CheckBox) c.Margin = new Padding(c.Margin.Left, 3 + (h - c.PreferredSize.Height) / 2, c.Margin.Right, 0);
             viewMode.Margin = new Padding(viewMode.Margin.Left, 3, viewMode.Margin.Right, 3);
-            foreach (Control c in viewMode.Parent.Controls)
-                if (c is Label || c is CheckBox) c.Margin = new Padding(c.Margin.Left, 3 + Math.Max(0, viewMode.Height - c.PreferredSize.Height) / 2, c.Margin.Right, 0);
+            foreach (var single in new[] { viewMode, looks })
+            {
+                // A drop-down alone on its row keeps its natural height; its label is centred on it.
+                single.Margin = new Padding(single.Margin.Left, 3, single.Margin.Right, 3);
+                foreach (Control c in single.Parent.Controls)
+                    if (c is Label || c is CheckBox) c.Margin = new Padding(c.Margin.Left, 3 + Math.Max(0, single.Height - c.PreferredSize.Height) / 2, c.Margin.Right, 0);
+            }
             FixOrder();
             RelayoutBars();
         }
@@ -323,7 +352,7 @@ namespace Konbini
         // clipped the bottom of "Preview as". Re-measure them whenever a control in them changes size.
         private void RelayoutBars()
         {
-            foreach (var bar in new[] { viewMode.Parent, titleBox.Parent == null ? null : titleBox.Parent.Parent })
+            foreach (var bar in new[] { viewMode.Parent, titleBox.Parent == null ? null : titleBox.Parent.Parent, looks.Parent })
             {
                 if (bar == null) continue;
                 // Never shorter than the tallest visible control plus its margins, so nothing in the row is cut off.
@@ -361,7 +390,7 @@ namespace Konbini
         {
             int id = Interlocked.Increment(ref job);
             SetBusy("Checking your thumbnail…");
-            string text = textBox.Text;
+            var plan = Plan();
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 ThumbReport r = null; List<ThumbVariant> v = null; string error = null;
@@ -369,30 +398,92 @@ namespace Konbini
                 try
                 {
                     r = ThumbAnalyzer.Analyse(path, stale);
-                    v = ThumbMaker.Make(r, text, stale);
+                    v = plan(r, stale);
                 }
                 catch (OperationCanceledException) { }
                 catch (Exception ex) { error = ex is OutOfMemoryException || ex is ArgumentException ? "That file isn't a readable image." : BatchImagePanel.FriendlyError(ex); }
-                Deliver(id, r, v, error);
+                Deliver(id, r, v, error, null);
             });
         }
 
+        /// <summary>A new batch of ideas. Kept ideas stay; the rest are replaced.</summary>
         private void MakeVersions()
         {
             int id = Interlocked.Increment(ref job);
-            var r = report; string text = textBox.Text;
-            SetBusy("Making versions…");
+            var r = report; var plan = Plan();
+            SetBusy(looks.SelectedIndex == looks.Items.Count - 1 ? "Reading your examples' looks…" : "Thinking up ideas…");
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 List<ThumbVariant> v = null; string error = null;
-                try { v = ThumbMaker.Make(r, text, () => id != job); }
+                try { v = plan(r, () => id != job); }
                 catch (OperationCanceledException) { }
                 catch (Exception ex) { error = BatchImagePanel.FriendlyError(ex); }
-                Deliver(id, null, v, error);
+                Deliver(id, null, v, error, null);
             });
         }
 
-        private void Deliver(int id, ThumbReport r, List<ThumbVariant> v, string error)
+        /// <summary>Variations on one idea, placed right after it.</summary>
+        private void MoreLike(ThumbIdea idea)
+        {
+            int id = Interlocked.Increment(ref job);
+            var r = report; var hooks = Hooks.From(titleBox.Text, textBox.Text); string text = textBox.Text; int seed = NextSeed();
+            SetBusy("Trying variations…");
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                List<ThumbVariant> v = null; string error = null;
+                try { v = IdeaEngine.MoreLike(r, idea, hooks, text, MoreLikeCount, seed, () => id != job).Cast<ThumbVariant>().ToList(); }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { error = BatchImagePanel.FriendlyError(ex); }
+                Deliver(id, null, v, error, idea);
+            });
+        }
+
+        private int NextSeed() { return Environment.TickCount ^ (++batches * 7919); }
+
+        // Captures the UI's choices (looks, hooks, examples) on the UI thread; the returned work runs on a worker.
+        private Func<ThumbReport, Func<bool>, List<ThumbVariant>> Plan()
+        {
+            int look = looks.SelectedIndex, seed = NextSeed();
+            bool fromExamples = look == looks.Items.Count - 1;
+            var hooks = Hooks.From(titleBox.Text, textBox.Text); string text = textBox.Text;
+            var keys = fromExamples ? ThumbPicks.Saved() : new List<string>();
+            return (r, stale) =>
+            {
+                var rnd = new Random(seed);
+                var pool = new List<ThumbStyle>();
+                if (fromExamples)
+                {
+                    foreach (var key in keys)
+                    {
+                        if (stale()) throw new OperationCanceledException();
+                        ThumbStyle st;
+                        lock (refStyles) refStyles.TryGetValue(key, out st);
+                        if (st == null)
+                        {
+                            try
+                            {
+                                using (var smp = ThumbPicks.Load(key, false))
+                                    if (smp != null) st = StyleReader.Read(smp.Image, smp.Title, stale);
+                            }
+                            catch (OperationCanceledException) { throw; }
+                            catch (Exception) { }
+                            if (st != null) lock (refStyles) refStyles[key] = st;
+                        }
+                        if (st != null) pool.Add(st);
+                    }
+                    if (pool.Count == 0) throw new InvalidOperationException("Add some example thumbnails first (Add links… or Add images…), then pick \"Like my examples\".");
+                }
+                else if (look >= 1)
+                {
+                    var genre = StyleLibrary.Genres[look - 1];
+                    for (int i = 0; i < BatchSize; i++) pool.Add(StyleLibrary.Make(genre, new Random(rnd.Next())));
+                }
+                else foreach (var genre in StyleLibrary.Genres) pool.Add(StyleLibrary.Make(genre, new Random(rnd.Next())));
+                return IdeaEngine.Batch(r, pool, hooks, text, BatchSize, rnd.Next(), stale).Cast<ThumbVariant>().ToList();
+            };
+        }
+
+        private void Deliver(int id, ThumbReport r, List<ThumbVariant> v, string error, ThumbIdea after)
         {
             Action drop = () => { if (r != null) r.Dispose(); if (v != null) foreach (var x in v) x.Dispose(); };
             if (!IsHandleCreated || IsDisposed) { drop(); return; }
@@ -403,13 +494,32 @@ namespace Konbini
                     if (id != job) { drop(); return; }
                     makeBtn.Enabled = openBtn.Enabled = true;
                     if (error != null) { status.Text = ""; MessageBox.Show(FindForm(), error, "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-                    if (r != null) { if (report != null) report.Dispose(); report = r; ShowReport(); }
-                    if (v != null) { foreach (var x in variants) x.Dispose(); variants = v; RefreshPick(); ShowTiles(); }
-                    status.Text = variants.Count + (variants.Count == 1 ? " version" : " versions") + ". Export the one you like." + (textBox.Text.Trim().Length == 0 ? " Add text for more layouts." : "");
+                    if (r != null)
+                    {
+                        // A new picture: the old ideas were made from the old one.
+                        if (report != null) report.Dispose(); report = r; ShowReport();
+                        foreach (var x in variants) x.Dispose(); variants = new List<ThumbVariant>();
+                    }
+                    if (v != null)
+                    {
+                        int at = after != null ? variants.IndexOf(after) : -1;
+                        if (at >= 0) variants.InsertRange(at + 1, v);
+                        else
+                        {
+                            // Kept ideas stay at the front; the rest make way for the new batch.
+                            foreach (var x in variants.Where(x => !IsKept(x)).ToList()) { x.Dispose(); variants.Remove(x); }
+                            variants.AddRange(v);
+                        }
+                        RefreshPick(); ShowTiles();
+                    }
+                    int kept = variants.Count(IsKept);
+                    status.Text = variants.Count + " ideas" + (kept > 0 ? ", " + kept + " kept" : "") + ". New ideas makes " + BatchSize + " more" + (kept > 0 ? "; kept ones stay." : ". Keep the ones worth trying.");
                 });
             }
             catch (InvalidOperationException) { drop(); }
         }
+
+        private static bool IsKept(ThumbVariant v) { var i = v as ThumbIdea; return i != null && i.Kept; }
 
         private void SetBusy(string text)
         {
@@ -429,7 +539,7 @@ namespace Konbini
         private void AddHint()
         {
             var hint = new Label { AutoSize = true, Font = new Font(Theme.Body.FontFamily, 12f), UseMnemonic = false, Margin = new Padding(4, 20, 0, 0), MaximumSize = new Size(520, 0),
-                Text = "Open your thumbnail, drop it anywhere on this page, or paste a screenshot with Ctrl+V.\n\nYou'll get a score with fixes, improved versions, and a preview of each one the way YouTube shows it, next to other videos." };
+                Text = "Open your thumbnail or a frame from the video, drop it anywhere on this page, or paste a screenshot with Ctrl+V.\n\nYou'll get a batch of ideas: your picture in different genres' looks with different text. Keep the promising ones, ask for more like them, or make a whole new batch, as often as you like. Each is previewed the way YouTube shows it, next to other videos." };
             hint.Tag = "muted";
             tiles.Controls.Add(hint);
             Theme.Apply(tiles);
@@ -488,7 +598,7 @@ namespace Konbini
         {
             var shown = new List<ThumbVariant>();
             if (report != null && variants.Count > 0)
-                shown.Add(new ThumbVariant { Name = "Your original", Why = "Score " + report.Score + " / 100. Compare the versions with this.", Image = report.Canvas });
+                shown.Add(new ThumbVariant { Name = "Your original", Why = "What you have now. Compare the ideas with it.", Image = report.Canvas });
             shown.AddRange(variants);
             return shown;
         }
@@ -546,13 +656,24 @@ namespace Konbini
                     pb.Click += delegate { feedPick.SelectedIndex = index; viewMode.SelectedIndex = 3; };
                     var name = new Label { AutoSize = true, Font = Theme.Bold, Text = v.Name, UseMnemonic = false, Margin = new Padding(0, 6, 0, 0) };
                     var why = Theme.MutedLabel(v.Why + " Click the picture to see it in a feed."); why.MaximumSize = new Size(Math.Max(220, Math.Min(mock.Width, 400)), 0); why.UseMnemonic = false; why.Margin = Padding.Empty;
+                    name.MaximumSize = why.MaximumSize;
                     tile.Controls.Add(pb); tile.Controls.Add(name); tile.Controls.Add(why);
                     if (!isOriginal)
                     {
+                        var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, 4, 0, 0), MaximumSize = new Size(Math.Max(220, mock.Width), 0) };
+                        var variant = v; var idea = v as ThumbIdea;
+                        if (idea != null)
+                        {
+                            var keep = idea.Kept ? Theme.PrimaryButton("Kept ✓") : Theme.SecondaryButton("Keep");
+                            keep.Click += delegate { idea.Kept = !idea.Kept; ShowTilesKeepScroll(); };
+                            var more = Theme.SecondaryButton("More like this");
+                            more.Click += delegate { MoreLike(idea); };
+                            actions.Controls.Add(keep); actions.Controls.Add(more);
+                        }
                         var export = Theme.SecondaryButton("Export…");
-                        var variant = v;
                         export.Click += delegate { Export(variant); };
-                        tile.Controls.Add(export);
+                        actions.Controls.Add(export);
+                        tile.Controls.Add(actions);
                     }
                     tiles.Controls.Add(tile);
                 }
@@ -560,6 +681,15 @@ namespace Konbini
             Theme.Apply(tiles);
             if (tiles.IsHandleCreated) Theme.NativeTheme(tiles, Theme.IsDark ? "DarkMode_Explorer" : null);
             tiles.ResumeLayout();
+        }
+
+        private void ShowTilesKeepScroll()
+        {
+            var scroll = tiles.AutoScrollPosition;
+            ShowTiles();
+            tiles.AutoScrollPosition = new Point(-scroll.X, -scroll.Y);
+            int kept = variants.Count(IsKept);
+            status.Text = variants.Count + " ideas, " + kept + " kept. New ideas replaces the others.";
         }
 
         /// <summary>The chosen thumbnail in a 3-column home feed among other videos (made up, the user's picks, or both), at a random spot.</summary>
@@ -632,6 +762,7 @@ namespace Konbini
                 catch (Exception) { }
             }
             clearPicksBtn.Text = picks.Count > 0 ? "Clear picks (" + picks.Count + ")" : "Clear picks";
+            if (refLabel != null) refLabel.Text = "Examples: " + picks.Count;
         }
 
         private void AddLinks()
@@ -691,8 +822,10 @@ namespace Konbini
             catch (Exception ex) { errors.Add("Couldn't save the list: " + BatchImagePanel.FriendlyError(ex)); }
             LoadPicks();
             status.Text = "Added " + added.Count + ". " + picks.Count + " pick" + (picks.Count == 1 ? "" : "s") + " in all.";
-            if (added.Count > 0 && feedSource.SelectedIndex == 0) feedSource.SelectedIndex = 2;
-            if (viewMode.SelectedIndex != 3) viewMode.SelectedIndex = 3; else ShowTiles();
+            refLabel.Text = "Examples: " + picks.Count;
+            if (added.Count > 0 && looks.SelectedIndex != looks.Items.Count - 1 && report != null)
+                status.Text += " Pick \"Like my examples\" in Looks to make ideas in their style.";
+            if (viewMode.SelectedIndex == 3) ShowTiles();
             if (errors.Count > 0) MessageBox.Show(FindForm(), "Some couldn't be added:\n\n" + string.Join("\n", errors.Take(10).ToArray()), "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
@@ -701,6 +834,7 @@ namespace Konbini
             if (picks == null) LoadPicks();
             if (picks.Count == 0) return;
             if (MessageBox.Show(FindForm(), "Remove all " + picks.Count + " picks from the feed? Downloaded YouTube thumbnails are deleted from the cache; your own image files aren't touched.", "Thumbnail Helper", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            lock (refStyles) refStyles.Clear();
             try { ThumbPicks.Clear(); } catch (Exception ex) { MessageBox.Show(FindForm(), "Couldn't clear: " + BatchImagePanel.FriendlyError(ex), "Thumbnail Helper"); }
             LoadPicks();
             ShowTiles();

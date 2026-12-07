@@ -72,7 +72,7 @@ namespace Konbini.Thumbs
             return list;
         }
 
-        static Bitmap Clone(Bitmap b) { return b.Clone(new Rectangle(0, 0, b.Width, b.Height), PixelFormat.Format24bppRgb); }
+        internal static Bitmap Clone(Bitmap b) { return b.Clone(new Rectangle(0, 0, b.Width, b.Height), PixelFormat.Format24bppRgb); }
 
         // Yellow is the classic thumbnail text colour; if the picture is already yellow, white stands out more.
         static unsafe Color PickAccent(Bitmap b)
@@ -119,10 +119,10 @@ namespace Konbini.Thumbs
             return o;
         }
 
-        static byte Clamp(float v) { return v < 0 ? (byte)0 : v > 255 ? (byte)255 : (byte)v; }
+        internal static byte Clamp(float v) { return v < 0 ? (byte)0 : v > 255 ? (byte)255 : (byte)v; }
 
         /// <summary>A cheap, smooth blur: shrink by factor, then scale back up with bicubic filtering.</summary>
-        static Bitmap Blur(Bitmap src, int factor)
+        internal static Bitmap Blur(Bitmap src, int factor)
         {
             int sw = Math.Max(1, src.Width / factor), sh = Math.Max(1, src.Height / factor);
             using (var small = new Bitmap(sw, sh, PixelFormat.Format24bppRgb))
@@ -284,7 +284,7 @@ namespace Konbini.Thumbs
             return c / Math.Max(1, area.Width * area.Height);
         }
 
-        static FontFamily TextFont()
+        internal static FontFamily TextFont()
         {
             foreach (var name in new[] { "Segoe UI Black", "Arial Black", "Impact", "Segoe UI" })
                 try { return new FontFamily(name); } catch (ArgumentException) { }
