@@ -78,6 +78,9 @@ try {
     $bf = [Reflection.BindingFlags]'NonPublic,Instance'
     $link = $V.GetField('link', $bf).GetValue($view); $qual = $V.GetField('quality', $bf).GetValue($view)
     $link.Text = 'not a link'; $view.GetInfo(); Pump 100
+    $link.Text = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"; $view.SaveThumbnail()
+    Check 'thumbnail without Get video' ((WaitFor { -not $view.Busy } 30000) -and $V.GetField('status', $bf).GetValue($view).Text -like 'Saved *thumbnail.jpg (1*') $V.GetField('status', $bf).GetValue($view).Text
+    Check 'download waits for Get video' (-not $V.GetField('downloadBtn', $bf).GetValue($view).Enabled)
     Check 'bad link explained' ($V.GetField('status', $bf).GetValue($view).Text -like "*doesn't look like*")
     $link.Text = "https://youtu.be/$zoo"; $view.GetInfo()
     Check 'page shows the video' (WaitFor { -not $view.Busy -and $V.GetField('saveCard', $bf).GetValue($view).Visible } 60000) $V.GetField('title', $bf).GetValue($view).Text

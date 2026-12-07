@@ -124,6 +124,21 @@ namespace Konbini.Thumbs
             return null;
         }
 
+        /// <summary>The video's title from YouTube's public oEmbed endpoint (fixed host), or null if it can't be read.</summary>
+        public static string FetchTitle(string id)
+        {
+            if (!BareId.IsMatch(id ?? "")) return null;
+            try
+            {
+                var json = Encoding.UTF8.GetString(Get("https://" + InfoHost + "/oembed?format=json&url=" + Uri.EscapeDataString("https://www.youtube.com/watch?v=" + id), InfoHost));
+                object t;
+                var d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
+                string title = d != null && d.TryGetValue("title", out t) ? Clean(Convert.ToString(t)) : "";
+                return title.Length > 0 ? title : null;
+            }
+            catch (Exception) { return null; }
+        }
+
         static void Download(string id, string jpg, string info)
         {
             Directory.CreateDirectory(Dir);

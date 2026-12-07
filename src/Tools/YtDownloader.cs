@@ -51,17 +51,19 @@ namespace Konbini
 
             // ---- link ----
             var linkCard = NewCard("VIDEO LINK");
-            var lg = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
-            lg.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); lg.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var lg = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 3 };
+            lg.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); lg.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); lg.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             link = new TextBox();
             Ui.Cue(link, "https://www.youtube.com/watch?v=…");
             var framed = Ui.Frame(link); framed.Dock = DockStyle.Fill; framed.Height = rowH; framed.Margin = new Padding(0, 3, 8, 3);
             infoBtn = Theme.PrimaryButton("Get video");
             infoBtn.Margin = new Padding(0, 3, 0, 3);
-            lg.Controls.Add(framed, 0, 0); lg.Controls.Add(infoBtn, 1, 0);
-            var hint = Theme.MutedLabel("Paste a link to one YouTube video or Short. Playlists aren't downloaded, only the video in the link.");
+            // Save thumbnail works from the link alone (i.ytimg.com, no yt-dlp), so it sits beside Get video
+            thumbBtn = Theme.SecondaryButton("Save thumbnail"); thumbBtn.Margin = new Padding(8, 3, 0, 3); thumbBtn.Padding = infoBtn.Padding;
+            lg.Controls.Add(framed, 0, 0); lg.Controls.Add(infoBtn, 1, 0); lg.Controls.Add(thumbBtn, 2, 0);
+            var hint = Theme.MutedLabel("Paste a link to one YouTube video or Short, then Get video to download it, or Save thumbnail for its picture at the largest size. Playlists aren't downloaded, only the video in the link.");
             hint.Margin = new Padding(0, 4, 0, 0); hint.Dock = DockStyle.Fill;
-            lg.Controls.Add(hint, 0, 1); lg.SetColumnSpan(hint, 2);
+            lg.Controls.Add(hint, 0, 1); lg.SetColumnSpan(hint, 3);
             linkCard.Controls.Add(lg); FitCard(linkCard, lg);
             root.Controls.Add(linkCard, 0, row++);
 
@@ -95,13 +97,12 @@ namespace Konbini
             downloadBtn = Theme.PrimaryButton("Download");
             cancelBtn = Theme.SecondaryButton("Cancel"); cancelBtn.Visible = false;
             openBtn = Theme.SecondaryButton("Show in folder"); openBtn.Visible = false;
-            thumbBtn = Theme.SecondaryButton("Save thumbnail");
-            foreach (var b in new[] { downloadBtn, thumbBtn, cancelBtn, openBtn }) { b.Margin = new Padding(0, 0, 8, 0); buttons.Controls.Add(b); }
+            foreach (var b in new[] { downloadBtn, cancelBtn, openBtn }) { b.Margin = new Padding(0, 0, 8, 0); buttons.Controls.Add(b); }
             sg.Controls.Add(buttons, 0, sg.RowCount); sg.SetColumnSpan(buttons, 2); sg.RowCount++;
             bar = new SlimProgress { Dock = DockStyle.Fill, Margin = new Padding(0, 10, 0, 0) };
             sg.Controls.Add(bar, 0, sg.RowCount); sg.SetColumnSpan(bar, 2); sg.RowCount++;
             saveCard.Controls.Add(sg); FitCard(saveCard, sg);
-            saveCard.Visible = false;
+            // Always shown: the folder applies to thumbnails too. Quality and Download wait for Get video.
             root.Controls.Add(saveCard, 0, row++);
 
             status = Theme.MutedLabel(""); status.UseMnemonic = false; status.Dock = DockStyle.Fill; status.Margin = new Padding(2, 4, 0, 0);
@@ -110,6 +111,7 @@ namespace Konbini
             for (int i = 0; i < row; i++) root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             ShowFolder();
+            quality.Enabled = downloadBtn.Enabled = downloadBtn.Visible = false;
 
             infoBtn.Click += delegate { GetInfo(); };
             link.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; GetInfo(); } };
@@ -176,6 +178,7 @@ namespace Konbini
             int pick = got.Qualities.FindIndex(q => q.Height > 0 && q.Height <= 1080);
             if (quality.Items.Count > 0) quality.SelectedIndex = pick >= 0 ? pick : 0;
             videoCard.Visible = saveCard.Visible = true;
+            quality.Enabled = downloadBtn.Enabled = downloadBtn.Visible = true;
             openBtn.Visible = false; bar.Value = 0;
             status.Text = "";
             Theme.Apply(this);
@@ -232,10 +235,13 @@ namespace Konbini
         /// <summary>Saves the largest thumbnail as the original JPEG from i.ytimg.com (no yt-dlp, no re-encoding).</summary>
         public void SaveThumbnail()
         {
-            if (Busy || info == null) return;
+            if (Busy) return;
+            string id = YtDlp.VideoId(link.Text);
+            if (id == null && info != null && link.Text.Trim().Length == 0) id = info.Id;
+            if (id == null) { status.Text = "That doesn't look like a YouTube video link."; return; }
             try { Directory.CreateDirectory(folder); }
             catch (Exception ex) { status.Text = "Can't save to " + folder + ": " + ex.Message; return; }
-            string id = info.Id, dest = folder, name = SafeName(info.Title) + " thumbnail.jpg";
+            string dest = folder, known = info != null && info.Id == id ? info.Title : null;
             int my = ++job;
             SetBusy(true, false);
             status.Text = "Getting the thumbnail…";
@@ -245,7 +251,10 @@ namespace Konbini
                 try
                 {
                     var data = Konbini.Thumbs.ThumbPicks.FetchThumbnailBytes(id);
-                    if (data == null) throw new IOException("This video has no thumbnail.");
+                    if (data == null) throw new IOException("This video has no thumbnail. Check the link.");
+                    // Name it after the video: the title we already have, else YouTube's oEmbed (optional), else the ID
+                    string title = known ?? Konbini.Thumbs.ThumbPicks.FetchTitle(id);
+                    string name = SafeName(string.IsNullOrEmpty(title) ? "YouTube " + id : title) + " thumbnail.jpg";
                     using (var ms = new MemoryStream(data)) using (var img = Image.FromStream(ms)) { w = img.Width; h = img.Height; }
                     saved = YtDlp.Unique(Path.Combine(dest, name));
                     File.WriteAllBytes(saved, data);
@@ -274,10 +283,11 @@ namespace Konbini
         {
             Busy = busy;
             infoBtn.Enabled = link.Enabled = !busy;
-            downloadBtn.Visible = !busy || !downloading;
-            downloadBtn.Enabled = !busy;
+            downloadBtn.Visible = (!busy || !downloading) && info != null;
             cancelBtn.Visible = busy && downloading;
-            quality.Enabled = folderBtn.Enabled = thumbBtn.Enabled = !busy;
+            folderBtn.Enabled = thumbBtn.Enabled = !busy;
+            quality.Enabled = !busy && info != null;
+            downloadBtn.Enabled = !busy && info != null;
             if (busy && downloading) Theme.Apply(saveCard);
         }
 
