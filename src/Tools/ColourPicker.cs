@@ -170,7 +170,7 @@ namespace Konbini
             var g = e.Graphics;
             g.DrawImage(shot, e.ClipRectangle, e.ClipRectangle, GraphicsUnit.Pixel);
             var r = LoupeRect(cur);
-            if (!r.IntersectsWith(e.ClipRectangle)) return;
+            if (!Rectangle.Inflate(r, 2, 2).IntersectsWith(e.ClipRectangle)) return;
             g.InterpolationMode = InterpolationMode.NearestNeighbor; g.PixelOffsetMode = PixelOffsetMode.Half;
             var src = new Rectangle(cur.X - Cells / 2, cur.Y - Cells / 2, Cells, Cells);
             g.FillRectangle(Brushes.Black, r);
@@ -185,13 +185,13 @@ namespace Konbini
             var label = new Rectangle(r.X, r.Y + LoupeSize + 2, r.Width, 28);
             using (var b = new SolidBrush(c)) g.FillRectangle(b, label);
             TextRenderer.DrawText(g, ColourUtil.Hex(c) + "  Esc to cancel", Theme.Bold, label, ColourUtil.TextOn(c), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            g.DrawRectangle(Pens.White, r);
+            g.DrawRectangle(Pens.White, r.X, r.Y, r.Width - 1, r.Height - 1); // inside r: a pen at r.Right/r.Bottom would be left behind as a trail
         }
 
         void MoveTo(Point p)
         {
             var before = LoupeRect(cur); cur = p;
-            Invalidate(before); Invalidate(LoupeRect(cur));
+            Invalidate(Rectangle.Inflate(before, 2, 2)); Invalidate(Rectangle.Inflate(LoupeRect(cur), 2, 2));
         }
 
         protected override void OnMouseMove(MouseEventArgs e) { MoveTo(e.Location); }
