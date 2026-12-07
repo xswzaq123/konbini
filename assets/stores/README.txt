@@ -10,4 +10,4 @@ Not included: Xbox and Nintendo Switch (removed from Simple Icons at the owners'
 from elsewhere), DRM-free and VR (no brand).
 
 File names (badge text, lower case, letters and digits only):
-steam.png  epic.png  gog.png  ubisoft.png  ea.png  battlenet.png  itchio.png  playstation.png  android.png  ios.png
+alienware.png  steam.png  epic.png  gog.png  ubisoft.png  ea.png  battlenet.png  itchio.png  playstation.png  android.png  ios.png

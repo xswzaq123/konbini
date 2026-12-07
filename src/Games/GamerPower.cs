@@ -26,6 +26,13 @@ namespace Konbini.Games
         public DateTime? StartsAt;
         public bool Upcoming { get { return StartsAt.HasValue; } }
 
+        /// <summary>The site that hands out the key, when it isn't the store itself (Alienware Arena: a free account and reward
+        /// points). Read from GamerPower's instructions. Such giveaways are listed under that site, not the store the key redeems on.</summary>
+        public string Via
+        {
+            get { return ((Instructions ?? "") + " " + (Description ?? "")).IndexOf("Alienware", StringComparison.OrdinalIgnoreCase) >= 0 ? "Alienware Arena" : null; }
+        }
+
         /// <summary>The worth as a number for sorting, 0 when it's "N/A".</summary>
         public double WorthValue
         {
@@ -59,6 +66,7 @@ namespace Konbini.Games
         /// badge text drawn on a tile, and the badge colour (each store's own brand colour; drawn, not a logo file).</summary>
         public static readonly string[][] Stores =
         {
+            new[] { "Alienware Arena", "@Alienware Arena", "ALIENWARE", "#00B8D9" },   // "@" = matched on Giveaway.Via
             new[] { "Steam", "Steam", "STEAM", "#1A9FFF" },
             new[] { "Epic Games Store", "Epic Games Store", "EPIC", "#A855F7" },
             new[] { "GOG", "GOG", "GOG", "#86328A" },
@@ -169,6 +177,8 @@ namespace Konbini.Games
         public static bool OnStore(Giveaway g, string match)
         {
             if (string.IsNullOrEmpty(match)) return true;
+            if (match.StartsWith("@")) return g.Via == match.Substring(1);
+            if (g.Via != null) return false;   // e.g. an Alienware key for Steam is listed as Alienware, not Steam
             foreach (var m in match.Split('|'))
                 foreach (var p in (g.Platforms ?? "").Split(','))
                 {

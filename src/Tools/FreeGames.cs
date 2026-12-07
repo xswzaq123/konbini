@@ -423,7 +423,7 @@ namespace Konbini
                 TextRenderer.DrawText(g, Game.Name, Theme.Bold, new Rectangle(x, y, w, lb * 2), Game.Ended ? Theme.Muted : Theme.Text,
                     TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl);
                 y += lb * 2 + 4;
-                string where = Game.Platforms.Replace("PC, ", "");
+                string where = Game.Via != null ? Game.Via.Replace(" Arena", "") + (Game.Platforms.IndexOf("Steam", StringComparison.OrdinalIgnoreCase) >= 0 ? " · Steam key" : "") : Game.Platforms.Replace("PC, ", "");
                 if (!GamerPower.IsGame(Game)) where = "DLC · " + where;
                 else if (Game.Type.Length > 0 && !Game.Type.Equals("Game", StringComparison.OrdinalIgnoreCase)) where = Game.Type + " · " + where;
                 TextRenderer.DrawText(g, where, Theme.Body, new Rectangle(x, y, w, ln), Theme.Muted, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);

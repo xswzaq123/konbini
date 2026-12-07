@@ -28,6 +28,9 @@ $on = $GP.GetMethod('OnStore')
 Check 'store filters' ($on.Invoke($null, @($zi, 'Epic Games Store')) -and -not $on.Invoke($null, @($zi, 'Steam')) -and $on.Invoke($null, @($list[1], 'Ubisoft')) -and $on.Invoke($null, @($list[2], 'GOG')) -and $on.Invoke($null, @($list[2], 'DRM-Free')) -and $on.Invoke($null, @($list[3], 'Xbox')) -and $on.Invoke($null, @($list[3], 'Switch')) -and $on.Invoke($null, @($zi, ''))) ''
 $so = $GP.GetMethod('StoresOf').Invoke($null, @($list[2])); $names = @($so | % { $GP.GetField('Stores').GetValue($null)[$_][2] })
 Check 'badges for GOG + DRM-free' (($names -join ',') -eq 'GOG,DRM-FREE') ($names -join ',')
+$aw = $GP.GetMethod('Parse').Invoke($null, @('[{"id":9,"title":"X Playtest Steam Key Giveaway","worth":"N/A","thumbnail":"","description":"d","instructions":"2. Log in to your free Alienware Arena account","open_giveaway_url":"https://www.gamerpower.com/open/x","published_date":"2026-12-01 00:00:00","type":"Early Access","platforms":"PC, Steam","end_date":"N/A","users":1,"status":"Active","gamerpower_url":""}]'))[0]
+Check 'Alienware key: listed as Alienware, not Steam' ($aw.Via -eq 'Alienware Arena' -and -not $on.Invoke($null, @($aw, 'Steam')) -and $on.Invoke($null, @($aw, '@Alienware Arena'))) ''
+$awb = @($GP.GetMethod('StoresOf').Invoke($null, @($aw)) | % { $GP.GetField('Stores').GetValue($null)[$_][2] }); Check 'Alienware badge only' (($awb -join ',') -eq 'ALIENWARE') ($awb -join ',')
 Check 'DLC is not a game' (-not $GP.GetMethod('IsGame').Invoke($null, @($list[1])) -and $GP.GetMethod('IsGame').Invoke($null, @($zi))) ''
 Check 'was-paid split' ($GP.GetMethod('WasPaid').Invoke($null, @($zi)) -and -not $GP.GetMethod('WasPaid').Invoke($null, @($list[1]))) ''
 Check 'empty answer parses' ($GP.GetMethod('Parse').Invoke($null, @('{"status":0,"status_message":"No active giveaways"}')).Count -eq 0) ''
