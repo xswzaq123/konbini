@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Merge PDF, Compress PDF and Image to PDF. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
+Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Merge PDF, Compress PDF, Image to PDF and Extract Text. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
 
 ## Commands
 
@@ -75,6 +75,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Layout** (`ImagePdf.Layout`): A4/Letter (the default follows `RegionInfo.IsMetric`), landscape for wide images, fitted and centred inside the margin. "Same shape as each image" uses 150 dpi, kept between 300 and 1728 pt on the long side.
 - **Combine** sets `BatchImagePanel.ProcessAll` in `BeforeRun`; unticked, `Process` makes one PDF per image.
 - **Tests:** `tests\imagepdf.ps1` (`-MTA`).
+
+**Extract Text** (`src\Convert\Ocr.cs`, `src\Tools\ExtractText.cs`):
+- **OCR:** in-box `Windows.Media.Ocr`; `build.ps1` references `Windows.Globalization.winmd` for `Language`.
+- **Languages** are the Windows language packs with OCR (`Ocr.Languages`, the user's preferred one first). If none is installed, the tool says where to add one.
+- **Inputs:** images load with EXIF rotation and are scaled to fit `OcrEngine.MaxImageDimension`; small crops are enlarged up to 3× so letters are big enough. PDF pages are rendered at 300 dpi.
+- **Text layout:** `Ocr.Arrange` rebuilds lines and paragraphs from word boxes. A blank line goes where the gap is over 1.8× the lower-median line gap (or 0.9 line heights), or where the text jumps back up into a new column. Multi-page files get `--- Page N ---` markers.
+- **Output:** a `.txt` (UTF-8 with BOM) per file, or one `Extracted text.txt` via `ProcessAll`. Files with no text get no file. There's a text preview side pane with Copy, and an optional copy-to-clipboard when the run finishes.
+- **Home** offers one-click "Get text" for images and PDFs.
+- **Tests:** `tests\extracttext.ps1` (`-MTA`; skips if no OCR language is installed).
 
 **AI upscaler model:** `models\realesr-general-x4v3.onnx` is Real-ESRGAN (BSD-3), embedded into the exe by `build.ps1` and run through the in-box Windows ML (`Windows.AI.winmd`). It was generated once by `tools\export-model.py` in a throwaway Python virtual environment. The ONNX input is fixed at 464×464 (a 384-pixel tile plus a 40-pixel margin, wider than the model's 34-pixel receptive field so there are no seams). `TILE` in the script must match `Tile`/`Margin` in `src\Upscale\AiUpscaler.cs`.
 

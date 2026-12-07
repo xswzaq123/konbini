@@ -62,6 +62,7 @@ namespace Konbini
             { typeof(ImageUpscalerTool),     new[] { "2", "Enlarge them with AI", "Upscale" } },
             { typeof(BackgroundRemoverTool), new[] { "3", "Cut out the subject", "Cut out" } },
             { typeof(ImageToPdfTool),        new[] { "4", "Put them in a PDF, one per page", "" } },
+            { typeof(ExtractTextTool),       new[] { "5", "Copy out the text in them", "Get text" } },
             { typeof(VideoCompressorTool),   new[] { "0", "Make them smaller to share", "" } },
             { typeof(VideoTrimmerTool),      new[] { "1", "Cut off the start or end", "" } },
             { typeof(VideoToGifTool),        new[] { "2", "Make a looping GIF from a moment", "" } },
@@ -125,7 +126,7 @@ namespace Konbini
                 if (ImageUtil.IsImage(f))
                 {
                     a.Images++; any = true;
-                    foreach (var t in new[] { typeof(ImageCompressorTool), typeof(ImageResizerTool), typeof(ImageUpscalerTool), typeof(BackgroundRemoverTool), typeof(ImageToPdfTool) })
+                    foreach (var t in new[] { typeof(ImageCompressorTool), typeof(ImageResizerTool), typeof(ImageUpscalerTool), typeof(BackgroundRemoverTool), typeof(ImageToPdfTool), typeof(ExtractTextTool) })
                     { var s = get(t); if (s != null) s.Files.Add(f); }
                 }
                 // Video Compressor accepts what FileDetector calls video (its own Accept rule).
@@ -140,6 +141,7 @@ namespace Konbini
                 {
                     var s = get(typeof(MergePdfTool)); if (s != null) s.Files.Add(f);
                     s = get(typeof(CompressPdfTool)); if (s != null) s.Files.Add(f);
+                    s = get(typeof(ExtractTextTool)); if (s != null) s.Files.Add(f);
                 }
                 if (convertible)
                 {

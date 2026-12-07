@@ -37,6 +37,7 @@ namespace Konbini
                 new MergePdfTool(),
                 new CompressPdfTool(),
                 new ImageToPdfTool(),
+                new ExtractTextTool(),
                 new FileConverterTool(),
             };
         }
