@@ -369,6 +369,14 @@ namespace Konbini
             int w = Math.Max(160, avail / n - Gap);   // each card plus its right margin fits exactly
             cards.SuspendLayout();
             foreach (Control c in cards.Controls) { c.Width = w; c.Margin = new Padding(0, 0, Gap, Gap); }
+            // Tall enough for the whole description at this width (never clipped); cards in a row share the tallest height.
+            var all = cards.Controls.OfType<SuggestionCard>().ToList();
+            for (int i = 0; i < all.Count; i += n)
+            {
+                var row = all.Skip(i).Take(n).ToList();
+                int h = row.Max(c => c.NeededHeight(w));
+                foreach (var c in row) c.Height = h;
+            }
             cards.ResumeLayout(true);
         }
 
@@ -548,7 +556,7 @@ namespace Konbini
 
         public void SetActions(string mainText, Action mainAction, string linkText, Action linkAction)
         {
-            Height = 124; Cursor = Cursors.Default;
+            Height = NeededHeight(Width); Cursor = Cursors.Default;
             main = Best ? Theme.PrimaryButton(mainText) : Theme.SecondaryButton(mainText);
             main.Padding = new Padding(10, 3, 10, 3);
             main.Click += delegate { mainAction(); };
@@ -560,6 +568,24 @@ namespace Konbini
                 Controls.Add(link);
             }
             PlaceActions();
+        }
+
+        const int ReasonTop = 34;
+
+        private int ReasonHeight(int width)
+        {
+            if (string.IsNullOrEmpty(Reason)) return 0;
+            return TextRenderer.MeasureText(Reason, Theme.Body, new Size(Math.Max(40, width - 28), int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height;
+        }
+
+        /// <summary>The height that shows the heading, the whole description, the file count and the buttons at this width.</summary>
+        public int NeededHeight(int width)
+        {
+            int h = ReasonTop + ReasonHeight(width);
+            if (main == null) return Math.Max(100, h + 14);
+            if (!string.IsNullOrEmpty(Count)) h += 4 + 18;
+            return Math.Max(124, h + 10 + main.Height + 12);
         }
 
         private void PlaceActions()
@@ -592,10 +618,10 @@ namespace Konbini
                 TextRenderer.DrawText(g, tag, Theme.Body, new Rectangle(Width - sz.Width - 20, 10, sz.Width + 2, 20), Color.White, TextFormatFlags.VerticalCenter);
             }
             TextRenderer.DrawText(g, Heading, Theme.Bold, new Rectangle(x, 10, Width - x - (Best ? 100 : 14), 22), Theme.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
-            int reasonH = main == null ? Height - 34 - 8 : (string.IsNullOrEmpty(Count) ? 36 : 18);
-            TextRenderer.DrawText(g, Reason ?? "", Theme.Body, new Rectangle(x, 34, Width - x - 14, reasonH), Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
+            int reasonH = ReasonHeight(Width);
+            TextRenderer.DrawText(g, Reason ?? "", Theme.Body, new Rectangle(x, ReasonTop, Width - x - 14, reasonH), Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
             if (main != null && !string.IsNullOrEmpty(Count))
-                TextRenderer.DrawText(g, Count, Theme.Body, new Rectangle(x, 54, Width - x - 14, 18), Theme.Text, TextFormatFlags.EndEllipsis);
+                TextRenderer.DrawText(g, Count, Theme.Body, new Rectangle(x, ReasonTop + reasonH + 4, Width - x - 14, 18), Theme.Text, TextFormatFlags.EndEllipsis);
         }
     }
 }
