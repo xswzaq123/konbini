@@ -60,7 +60,13 @@ namespace Konbini
             SetCue(search, "Search tools…");
             var gap = new Panel { Dock = DockStyle.Top, Height = 14 };
             nav = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None,
-                DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 34, IntegralHeight = false };
+                DrawMode = DrawMode.OwnerDrawVariable, ItemHeight = 34, IntegralHeight = false };
+            // Group headers get their own taller rows: room above for a divider, the heading sitting just over its tools.
+            nav.MeasureItem += (s, e) =>
+            {
+                bool header = e.Index >= 0 && e.Index < nav.Items.Count && nav.Items[e.Index] is string;
+                e.ItemHeight = !header ? 34 : e.Index > 0 && !(nav.Items[e.Index - 1] is HomeTool) ? HeaderRow : HeaderRow - 14;
+            };
             nav.DrawItem += DrawNavItem;
             HookFavorites();
             // With many tools the list scrolls; give its scrollbar the dark style in dark mode (it follows recolouring).
@@ -161,6 +167,8 @@ namespace Konbini
             nav.EndUpdate();
             if (sel != null && nav.Items.Contains(sel)) nav.SelectedItem = sel;
         }
+
+        private const int HeaderRow = 48; // divider gap + heading
 
         private const string FavHeader = "★  FAVOURITES";
 
@@ -328,12 +336,13 @@ namespace Konbini
                 Color cat = fav ? FavColour : CategoryColour(head);
                 // A faint divider above every group but the first keeps the groups apart without boxes
                 if (e.Index > 0 && !(nav.Items[e.Index - 1] is HomeTool))
-                    using (var line = new Pen(Theme.SidebarSel)) e.Graphics.DrawLine(line, e.Bounds.X + 4, e.Bounds.Y + 3, e.Bounds.Right - 8, e.Bounds.Y + 3);
-                var text = new Rectangle(e.Bounds.X + 4, e.Bounds.Y + 10, e.Bounds.Width, e.Bounds.Height - 10);
+                    using (var line = new Pen(Theme.SidebarSel)) e.Graphics.DrawLine(line, e.Bounds.X + 4, e.Bounds.Y + 10, e.Bounds.Right - 8, e.Bounds.Y + 10);
+                int textY = e.Bounds.Bottom - 6 - HeaderFont.Height;
+                var text = new Rectangle(e.Bounds.X + 4, textY, e.Bounds.Width, HeaderFont.Height + 4);
                 if (!fav)
                 {
                     e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                    using (var dot = new SolidBrush(cat)) e.Graphics.FillEllipse(dot, e.Bounds.X + 5, e.Bounds.Y + 10 + (HeaderFont.Height - 6) / 2, 6, 6);
+                    using (var dot = new SolidBrush(cat)) e.Graphics.FillEllipse(dot, e.Bounds.X + 5, textY + (HeaderFont.Height - 6) / 2, 6, 6);
                     text.X += 12;
                 }
                 TextRenderer.DrawText(e.Graphics, head, HeaderFont, text, Blend(cat, Theme.SidebarMuted, fav ? 0.75 : 0.5), TextFormatFlags.Left);
