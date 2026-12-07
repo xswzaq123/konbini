@@ -99,9 +99,13 @@ namespace Konbini
             left.Controls.Add(textCard, 0, 1);
 
             var scoreCard = new Card { Title = "SCORE", Dock = DockStyle.Fill, Margin = Padding.Empty };
-            scoreLabel = new Label { AutoSize = true, Font = new Font(Theme.Body.FontFamily, 20f, FontStyle.Bold), Text = "–", Dock = DockStyle.Top };
+            // The score sits on the card's heading line, right-aligned, so the list of checks gets the whole body.
+            scoreLabel = new Label { AutoSize = true, Font = new Font(Theme.Body.FontFamily, 13f, FontStyle.Bold), Text = "", Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            Action placeScore = () => scoreLabel.Location = new Point(scoreCard.ClientSize.Width - scoreCard.Padding.Right - scoreLabel.Width, Math.Max(4, (scoreCard.Padding.Top - scoreLabel.Height) / 2 + 1));
+            scoreCard.Resize += delegate { placeScore(); };
+            scoreLabel.SizeChanged += delegate { placeScore(); };
             checks = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
-            checks.SizeChanged += delegate { FitChecks(); };
+            checks.ClientSizeChanged += delegate { FitChecks(); };
             scoreCard.Controls.Add(checks); scoreCard.Controls.Add(scoreLabel);
             left.Controls.Add(scoreCard, 0, 2);
 
@@ -196,6 +200,7 @@ namespace Konbini
             inputs = new Control[] { textBox, titleBox, channelBox, viewMode, feedPick, feedSource };
             FitHeights();
             HandleCreated += delegate { FitHeights(); };
+            foreach (var cb in new[] { viewMode, feedPick, feedSource }) cb.SizeChanged += delegate { RelayoutBars(); };
             ShowEmpty();
         }
 
@@ -323,6 +328,19 @@ namespace Konbini
                 foreach (Control c in row.Controls)
                     if (c is Label || c is CheckBox) c.Margin = new Padding(c.Margin.Left, 3 + (h - c.PreferredSize.Height) / 2, c.Margin.Right, 0);
             FixOrder();
+            RelayoutBars();
+        }
+
+        // The toolbars size to their contents, but a drop-down's new height arrives after they've measured, which
+        // clipped the bottom of "Preview as". Re-measure them whenever a control in them changes size.
+        private void RelayoutBars()
+        {
+            foreach (var bar in new[] { viewMode.Parent, titleBox.Parent == null ? null : titleBox.Parent.Parent })
+            {
+                if (bar == null) continue;
+                bar.PerformLayout();
+                if (bar.Parent != null) bar.Parent.PerformLayout();
+            }
         }
 
         // An owner-drawn drop-down's window is created (or recreated) out of order, which moves it within its
@@ -409,7 +427,7 @@ namespace Konbini
 
         private void ShowEmpty()
         {
-            scoreLabel.Text = "–";
+            scoreLabel.Text = "";
             checks.Controls.Clear();
             checks.Controls.Add(Theme.MutedLabel("Open a thumbnail to see what's working and what to fix."));
             ClearTiles();
@@ -438,7 +456,7 @@ namespace Konbini
             {
                 var row = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 8) };
                 row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 22));
-                row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
                 var icon = new Label { AutoSize = true, Font = Theme.Bold, Margin = new Padding(0, 1, 0, 0),
                     Text = c.Level == CheckLevel.Good ? "✓" : c.Level == CheckLevel.Tip ? "!" : "✗",
                     ForeColor = c.Level == CheckLevel.Good ? Color.FromArgb(52, 168, 83) : c.Level == CheckLevel.Tip ? Color.FromArgb(230, 160, 20) : Color.FromArgb(217, 70, 60) };
@@ -461,11 +479,15 @@ namespace Konbini
 
         private void FitChecks()
         {
-            int w = Math.Max(120, checks.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 30);
+            // Width left once a vertical scrollbar may appear; every row and label is held to it so text wraps
+            // instead of scrolling sideways.
+            int avail = Math.Max(140, checks.ClientSize.Width - (checks.VerticalScroll.Visible ? 0 : SystemInformation.VerticalScrollBarWidth) - 6);
             foreach (Control row in checks.Controls)
             {
-                row.MaximumSize = new Size(w + 26, 0);
-                foreach (Control l in row.Controls) if (l is Label && ((Label)l).Text.Length > 2) l.MaximumSize = new Size(w, 0);
+                if (row is Label) { row.MaximumSize = new Size(avail, 0); continue; }
+                row.MinimumSize = new Size(avail, 0); row.MaximumSize = new Size(avail, 0);
+                int textW = avail - 22 - row.Margin.Horizontal - 4;
+                foreach (Control l in row.Controls) if (l is Label && ((Label)l).Text.Length > 2) { l.MaximumSize = new Size(textW, 0); l.MinimumSize = new Size(textW, 0); }
             }
         }
 
