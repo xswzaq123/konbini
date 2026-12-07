@@ -57,7 +57,7 @@ namespace Konbini.Video
 
         // ---- Job object: ffmpeg is killed automatically if Konbini exits or crashes. ----
         private static IntPtr job = IntPtr.Zero;
-        private static void AddToJob(Process p)
+        internal static void AddToJob(Process p)
         {
             try
             {

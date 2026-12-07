@@ -11,6 +11,9 @@ using System.Windows.Forms;
 namespace Konbini
 {
     // Every tool in the library implements this. Register new tools in ToolRegistry.
+    /// <summary>A page that isn't a BatchImagePanel but can be mid-run (the busy guard and tool switch-off respect it).</summary>
+    public interface IBusy { bool Busy { get; } }
+
     public interface ITool
     {
         string Name { get; }
@@ -35,6 +38,7 @@ namespace Konbini
                 new VerticalReframeTool(),
                 new VideoUpscalerTool(),
                 new AudioCleanupTool(),
+                new YtDownloaderTool(),
                 new ThumbnailHelperTool(),
                 new ColourPickerTool(),
                 new IconMakerTool(),

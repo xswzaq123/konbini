@@ -109,7 +109,7 @@ namespace Konbini
             {
                 var view = views[t];
                 if (view.Parent != null) continue; // on screen (can't happen from Settings, but never pull a page from under the user)
-                if (Descendants(view).OfType<BatchImagePanel>().Any(p => p.Busy)) continue;
+                if (Descendants(view).OfType<BatchImagePanel>().Any(p => p.Busy) || Descendants(view).OfType<IBusy>().Any(b => b.Busy)) continue;
                 views.Remove(t);
                 view.Dispose();
                 freed = true;
@@ -274,7 +274,7 @@ namespace Konbini
         {
             if (content.Controls.Count == 0) return false;
             var page = Descendants(content.Controls[0]).ToList();
-            if (!page.OfType<BatchImagePanel>().Any(p => p.Busy) && !page.OfType<HomeView>().Any(h => h.Busy)) return false;
+            if (!page.OfType<BatchImagePanel>().Any(p => p.Busy) && !page.OfType<HomeView>().Any(h => h.Busy) && !page.OfType<IBusy>().Any(b => b.Busy)) return false;
             MessageBox.Show(this, "A task is running. Wait for it to finish before switching tools.", "Konbini",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return true;

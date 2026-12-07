@@ -102,6 +102,18 @@ namespace Konbini.Thumbs
             return new ThumbSample { Image = bmp, Title = title, Channel = channel, Meta = "", Length = "", AvatarColour = Color.FromArgb(60 + (h & 0x7F), 60 + ((h >> 8) & 0x7F), 60 + ((h >> 16) & 0x7F)) };
         }
 
+        /// <summary>The video's thumbnail from i.ytimg.com (same fixed host and checks as picks), not cached. For the YouTube Downloader.</summary>
+        public static Bitmap FetchThumbnail(string id)
+        {
+            if (!BareId.IsMatch(id ?? "")) throw new ArgumentException("Not a YouTube video ID.");
+            foreach (var name in new[] { "maxresdefault.jpg", "hqdefault.jpg" })
+            {
+                try { return LoadImage(Get("https://" + ThumbHost + "/vi/" + id + "/" + name, ThumbHost)); }
+                catch (WebException ex) { var r = ex.Response as HttpWebResponse; if (r == null || r.StatusCode != HttpStatusCode.NotFound) throw Friendly(ex); }
+            }
+            return null;
+        }
+
         static void Download(string id, string jpg, string info)
         {
             Directory.CreateDirectory(Dir);

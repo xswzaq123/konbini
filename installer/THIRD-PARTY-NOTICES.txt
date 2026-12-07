@@ -17,6 +17,7 @@ Downloaded only when you choose to use them (not included in Konbini)
   Copyright (c) Xuebin Qin et al. Apache License 2.0. https://github.com/xuebinqin/DIS
 * BiRefNet and BiRefNet-lite — MIT License, Copyright (c) 2024 ZhengPeng7
   https://github.com/ZhengPeng7/BiRefNet  (ONNX files from github.com/danielgatis/rembg)
+* yt-dlp 2026.12.06 — The Unlicense (public domain), https://github.com/yt-dlp/yt-dlp
 * FFmpeg 9.1 "essentials" build by gyan.dev — GNU GPL v3 (includes libx264, libx265)
   https://ffmpeg.org  ·  https://www.gyan.dev/ffmpeg/builds/  ·  source: https://github.com/FFmpeg/FFmpeg
   Downloaded from https://github.com/GyanD/codexffmpeg and checked against a fixed SHA-256 before use.

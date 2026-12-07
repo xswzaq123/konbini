@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Audio Cleanup, Merge PDF, Compress PDF, Image to PDF, Extract Text, Thumbnail Helper, Colour Picker and Icon Maker. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
+Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Audio Cleanup, YouTube Downloader, Merge PDF, Compress PDF, Image to PDF, Extract Text, Thumbnail Helper, Colour Picker and Icon Maker. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg, yt-dlp and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
 
 ## Commands
 
@@ -58,6 +58,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Preview:** `PreviewPcm` decodes 10 s (with 1 s of filter warm-up cut off) and plays it through `WaveOut`. Before/After/Stop; the newest request wins.
 - **Speed** for a 10-minute file: music 7 s, video 9 s, voice 34 s (adeclick).
 - **Tests:** `tests\audiocleanup.ps1`; `-speed` adds the timing.
+
+**YouTube Downloader** (`src\Video\YtDlp.cs`, `src\Tools\YtDownloader.cs`):
+- **yt-dlp** is a downloaded dependency (`Registry.YtDlp`, the single `yt-dlp.exe` from its GitHub release, Unlicense). YouTube changes often, so the pin needs bumping now and then: download the new exe, check it against the release's `SHA2-256SUMS`, then update URL, both hashes, size and the display name together.
+- **Approved exception to the download rules:** on the user's click, yt-dlp fetches the video from YouTube's servers. Only an 11-character ID from a youtube.com/youtu.be link (`YtDlp.VideoId`) reaches the command line, after `--`, as a rebuilt `watch?v=` URL. Always pass `--ignore-config --no-plugin-dirs --no-cache-dir --no-playlist`.
+- **Formats:** MP4 up to the picked height (`bv*[height<=H]+ba`, sorted to prefer H.264/AAC, merged by the downloaded ffmpeg), or MP3 (`-x`). It downloads into a temp folder, then moves the file into the chosen folder under a new name (`Unique`), so nothing is overwritten.
+- **Page** (`YtDownloaderView`, implements `IBusy` so the busy guard covers it): Get video → thumbnail (via `ThumbPicks.FetchThumbnail`, i.ytimg.com only), title, qualities with sizes → Download/Cancel/Show in folder. No Home suggestion, since it takes links, not files.
+- **Rate limits:** too many requests make YouTube answer 429 / "confirm you're not a bot"; `Friendly` says to wait. Don't hammer it in tests.
+- **Tests:** `tests\ytdownloader.ps1` (`-offline` for link parsing and error wording only).
 
 **Merge PDF** (`src\Convert\PdfMerge.cs`, `src\Tools\MergePdf.cs`):
 - **Pages are copied, not re-rendered.** `PdfReader` reads xref tables, xref streams (Flate plus PNG predictors), object streams and `/XRefStm` hybrids. If the xref is damaged it rebuilds the object table by scanning for `N G obj`. Encrypted files are refused with a message.
