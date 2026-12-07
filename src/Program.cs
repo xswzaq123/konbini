@@ -27,6 +27,7 @@ namespace Konbini
         private readonly ListBox nav;
         private readonly TextBox search;
         private readonly Button settingsBtn;
+        private readonly Panel settingsRule;
         private readonly Dictionary<ITool, Control> views = new Dictionary<ITool, Control>();
         private Control settingsView;
         private Panel sidebar, searchBox;
@@ -77,6 +78,11 @@ namespace Konbini
             settingsBtn.FlatAppearance.BorderSize = 0;
             settingsBtn.Click += delegate { if (content.Controls.Count == 0 || content.Controls[0] != settingsView) { if (!BlockedByRun()) ShowSettings(); } };
             sidebar.Controls.Add(nav); sidebar.Controls.Add(gap); sidebar.Controls.Add(search); sidebar.Controls.Add(brand);
+            // A divider and some space so Settings doesn't read as one more tool in the list
+            settingsRule = new Panel { Dock = DockStyle.Bottom, Height = 1 };
+            sidebar.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 6, BackColor = Color.Transparent });
+            sidebar.Controls.Add(settingsRule);
+            sidebar.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 8, BackColor = Color.Transparent });
             sidebar.Controls.Add(settingsBtn);
 
             content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 18, 24, 18) };
@@ -122,6 +128,7 @@ namespace Konbini
             settingsBtn.ForeColor = Theme.SidebarText;
             settingsBtn.BackColor = settingsView != null && settingsView.Parent != null ? Theme.SidebarSel : Theme.Sidebar;
             settingsBtn.FlatAppearance.MouseOverBackColor = Theme.SidebarSel;
+            settingsRule.BackColor = Theme.SidebarSel;
             nav.Invalidate(); searchBox.Invalidate();
             Theme.Apply(content);
             // Cached pages that aren't on screen right now need recolouring too.
