@@ -201,7 +201,7 @@ namespace Konbini.Conversion
         }
 
         // Samples a grid of pixels: photos and scans have many distinct colours, line art and screenshots few.
-        private static unsafe bool LooksLikePhoto(Bitmap bmp)
+        internal static unsafe bool LooksLikePhoto(Bitmap bmp)
         {
             var seen = new HashSet<int>();
             var bd = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Merge PDF and Compress PDF. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
+Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Merge PDF, Compress PDF and Image to PDF. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
 
 ## Commands
 
@@ -67,6 +67,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Keep original:** if the result isn't smaller, no copy is written and the row says so.
 - **Home** has a one-click Compress for PDFs.
 - **Tests:** `tests\pdfcompress.ps1` (`-MTA`).
+
+**Image to PDF** (`src\Convert\ImagePdf.cs`, `src\Tools\ImageToPdf.cs`):
+- **Streaming writer:** pages go straight to disk, so big batches don't fill memory (`PdfWriter` keeps everything in memory, so don't use it here).
+- **JPEGs are embedded unchanged** unless they have an EXIF rotation or are CMYK. Then they're re-encoded upright at quality 90. Grey JPEGs get `DeviceGray`.
+- **Other formats:** transparency is flattened onto white. They're saved as JPEG if `PdfCompress.LooksLikePhoto`, otherwise lossless Flate.
+- **Layout** (`ImagePdf.Layout`): A4/Letter (the default follows `RegionInfo.IsMetric`), landscape for wide images, fitted and centred inside the margin. "Same shape as each image" uses 150 dpi, kept between 300 and 1728 pt on the long side.
+- **Combine** sets `BatchImagePanel.ProcessAll` in `BeforeRun`; unticked, `Process` makes one PDF per image.
+- **Tests:** `tests\imagepdf.ps1` (`-MTA`).
 
 **AI upscaler model:** `models\realesr-general-x4v3.onnx` is Real-ESRGAN (BSD-3), embedded into the exe by `build.ps1` and run through the in-box Windows ML (`Windows.AI.winmd`). It was generated once by `tools\export-model.py` in a throwaway Python virtual environment. The ONNX input is fixed at 464×464 (a 384-pixel tile plus a 40-pixel margin, wider than the model's 34-pixel receptive field so there are no seams). `TILE` in the script must match `Tile`/`Margin` in `src\Upscale\AiUpscaler.cs`.
 

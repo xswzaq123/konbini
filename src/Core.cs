@@ -36,6 +36,7 @@ namespace Konbini
                 new VideoUpscalerTool(),
                 new MergePdfTool(),
                 new CompressPdfTool(),
+                new ImageToPdfTool(),
                 new FileConverterTool(),
             };
         }
