@@ -70,11 +70,34 @@ namespace Konbini.Upscale
             var result = new Bitmap(ow, oh, PixelFormat.Format32bppArgb);
             try
             {
+                var rd = result.LockBits(new Rectangle(0, 0, ow, oh), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+                try { UpscaleInto(srcPx, w, h, scale, (byte*)rd.Scan0, rd.Stride, progress, cancelled); }
+                finally { result.UnlockBits(rd); }
+                if (hasAlpha) CopyAlpha(src, result);
+                return result;
+            }
+            catch { result.Dispose(); throw; }
+        }
+
+        /// <summary>Number of model runs one w×h frame takes (for time estimates).</summary>
+        public static int TilesFor(int w, int h) { return ((w + Tile - 1) / Tile) * ((h + Tile - 1) / Tile); }
+
+        /// <summary>Upscales one opaque BGRA frame (w×h×4 bytes) into dst ((w·scale)×(h·scale)×4 bytes). Used by the video upscaler,
+        /// which streams raw frames from ffmpeg, so there's no Bitmap or GDI+ in the loop.</summary>
+        public static unsafe void UpscaleFrame(byte[] src, int w, int h, int scale, byte[] dst, Func<bool> cancelled)
+        {
+            if (scale < 2 || scale > 4) throw new ArgumentOutOfRangeException("scale");
+            if (src.Length < w * h * 4 || dst.Length < w * scale * h * scale * 4) throw new ArgumentException("Frame buffer too small.");
+            fixed (byte* d = dst) UpscaleInto(src, w, h, scale, d, w * scale * 4, null, cancelled);
+        }
+
+        private static unsafe void UpscaleInto(byte[] srcPx, int w, int h, int scale, byte* dst, int dstStride, Action<int> progress, Func<bool> cancelled)
+        {
+            int ow = w * scale, oh = h * scale;
+            {
                 int tilesX = (w + Tile - 1) / Tile, tilesY = (h + Tile - 1) / Tile, done = 0, total = tilesX * tilesY;
                 var input = new float[3 * In * In];
                 int scaled = Out * scale / Native, keep0 = Margin * scale; // after downscaling to the target scale
-                var rd = result.LockBits(new Rectangle(0, 0, ow, oh), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-                try
                 {
                     for (int ty = 0; ty < tilesY; ty++)
                         for (int tx = 0; tx < tilesX; tx++)
@@ -103,7 +126,7 @@ namespace Konbini.Upscale
                             int cw = Math.Min(Tile * scale, ow - dx), ch = Math.Min(Tile * scale, oh - dy);
                             for (int y = 0; y < ch; y++)
                             {
-                                byte* row = (byte*)rd.Scan0 + (dy + y) * rd.Stride + dx * 4;
+                                byte* row = dst + (long)(dy + y) * dstStride + dx * 4;
                                 int bi = ((keep0 + y) * scaled + keep0) * 4;
                                 for (int x = 0; x < cw; x++, bi += 4)
                                 {
@@ -115,11 +138,7 @@ namespace Konbini.Upscale
                             if (progress != null) progress(done * 100 / total);
                         }
                 }
-                finally { result.UnlockBits(rd); }
-                if (hasAlpha) CopyAlpha(src, result);
-                return result;
             }
-            catch { result.Dispose(); throw; }
         }
 
         public static void CheckSize(int ow, int oh)

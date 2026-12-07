@@ -52,7 +52,7 @@ function Open-Tool($name) { for ($i = 0; $i -lt $nav.Items.Count; $i++) { if ("$
 function Run-Panel($p) {
     $btn = Find-Ctl $p { param($x) $x -is [Windows.Forms.Button] -and $x.Text -like '*images' -and $x.BackColor.B -gt 200 -and $x.ForeColor -eq [Drawing.Color]::White }
     $btn.PerformClick()
-    WaitFor { $btn.Enabled -and ($p.List.Items | Where-Object { $_.SubItems[3].Text -in '', 'Waiting…' }).Count -eq 0 } | Out-Null
+    WaitFor { -not $p.Busy -and ($p.List.Items | Where-Object { $_.SubItems[3].Text -in '', 'Waiting…' }).Count -eq 0 } | Out-Null
 }
 function Results($p) { $h = @{}; foreach ($it in $p.List.Items) { $h[$it.Text + '|' + $it.Tag] = $it.SubItems[3].Text }; $h }
 
