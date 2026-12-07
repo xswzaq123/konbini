@@ -48,7 +48,7 @@ namespace Konbini
         private Button addLinksBtn, addImagesBtn, clearPicksBtn;
         private Control[] feedControls = new Control[0];
         private List<ThumbSample> picks;
-        private Button exportFeedBtn;
+        private Button exportFeedBtn, iconBtn;
         private string pastedDir;
         private Bitmap avatar;
         private List<ThumbSample> samples;
@@ -127,7 +127,7 @@ namespace Konbini
             var bar2 = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6), WrapContents = true };
             titleBox = new TextBox { Width = 250, MaxLength = 100, Margin = new Padding(3, 4, 10, 0) };
             channelBox = new TextBox { Width = 120, MaxLength = 40, Margin = new Padding(3, 4, 10, 0) };
-            var iconBtn = Theme.SecondaryButton("Icon…");
+            iconBtn = Theme.SecondaryButton("Icon…");
             feedSource = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
             feedSource.Items.AddRange(new object[] { "Made-up videos", "My picks", "My picks + made-up" });
             feedSource.SelectedIndex = 0;
@@ -187,6 +187,10 @@ namespace Konbini
                 DragDrop += (s, e) => { var f = e.Data.GetData(DataFormats.FileDrop) as string[]; if (f != null) AddFiles(f); };
             }
             Theme.Apply(this);
+            inlineButtons = new Button[] { makeBtn, iconBtn, shuffleBtn, exportFeedBtn, addLinksBtn, addImagesBtn, clearPicksBtn };
+            inputs = new Control[] { textBox, titleBox, channelBox, viewMode, feedPick, feedSource };
+            FitHeights();
+            HandleCreated += delegate { FitHeights(); };
             ShowEmpty();
         }
 
@@ -266,6 +270,24 @@ namespace Konbini
                 pb.Image = Card(shown[i].Image, tw, mode == 1, darkMode.Checked, info);
                 if (old != null) old.Dispose();
             }
+        }
+
+        private Button[] inlineButtons = new Button[0];
+        private Control[] inputs = new Control[0];
+
+        /// <summary>Buttons that sit on a row with text boxes and drop-downs get the same height and top edge, so each row
+        /// lines up. Measured, not hard-coded, so it holds at every DPI scale.</summary>
+        private void FitHeights()
+        {
+            int h = Math.Max(titleBox.PreferredHeight, viewMode.Height);
+            foreach (var c in inputs) c.Margin = new Padding(c.Margin.Left, 3, c.Margin.Right, 3);
+            foreach (var b in inlineButtons)
+            {
+                b.Padding = new Padding(b.Padding.Left, 0, b.Padding.Right, 0);
+                b.MinimumSize = new Size(0, h); b.MaximumSize = new Size(0, h);
+                b.Margin = new Padding(b.Margin.Left, 3, b.Margin.Right, 3);
+            }
+            textBox.Margin = new Padding(0, 3, 6, 3);
         }
 
         public void AddFiles(IList<string> files)
