@@ -226,6 +226,7 @@ The version lives in `src\AppInfo.cs` (`AppInfo.Version`) and in `installer\Setu
   3. `Converters.Convert(...)` sends the file to the matching handler: `ImageConv`, `PdfConv`, `MediaConv`, `DocReaders`/`DocWriters` (through the shared `Doc` model), `Tables`, `Subtitles` or `Archives`.
 
   To add a format, add detection in `FileKind.cs`, targets in `TargetsFor` and `ExtensionFor`, and a handler, then add a check to `tests\convert.ps1`.
+- **Turning tools off** (Settings → Tools): `Settings.DisabledTools` (tool names, saved as `disabledTools=a|b`), checked by `Settings.IsEnabled` (Home is always on). Turned-off tools are left out of the sidebar and `HomeTool.Tools`, `ShowTool`/`PanelFor`/`OpenToolWith` refuse them, and `MainForm.ApplyToolSettings` disposes a built page (unless it's busy) and compacts memory. Tested in `smoke.ps1`.
 - **Theming** (`src/Theme.cs`, `src/Settings.cs`):
   - `Theme.Apply(control)` walks the control tree and colours each control by its type and its `Tag` marker (`primary`, `muted`, `sidebar`, `toggle-on`, `toggle-off`). After building controls dynamically, call `Theme.Apply` on their container.
   - Dark mode also uses `SetWindowTheme` (`DarkMode_ItemsView`, `DarkMode_CFD`) and the DWM title-bar attributes.
