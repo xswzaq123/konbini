@@ -61,11 +61,15 @@ namespace Konbini
             { typeof(ImageResizerTool),      new[] { "1", "Change their width and height", "" } },
             { typeof(ImageUpscalerTool),     new[] { "2", "Enlarge them with AI", "Upscale" } },
             { typeof(BackgroundRemoverTool), new[] { "3", "Cut out the subject", "Cut out" } },
+            { typeof(ImageToPdfTool),        new[] { "4", "Put them in a PDF, one per page", "" } },
+            { typeof(ExtractTextTool),       new[] { "5", "Copy out the text in them", "Get text" } },
             { typeof(VideoCompressorTool),   new[] { "0", "Make them smaller to share", "" } },
             { typeof(VideoTrimmerTool),      new[] { "1", "Cut off the start or end", "" } },
             { typeof(VideoToGifTool),        new[] { "2", "Make a looping GIF from a moment", "" } },
             { typeof(VerticalReframeTool),   new[] { "3", "Make them vertical for Shorts and Reels", "" } },
             { typeof(VideoUpscalerTool),     new[] { "4", "Enlarge low-resolution clips with AI", "" } },
+            { typeof(MergePdfTool),          new[] { "0", "Combine them into one PDF", "" } },
+            { typeof(CompressPdfTool),       new[] { "1", "Make them smaller to share", "Compress" } },
             { typeof(FileConverterTool),     new[] { "9", "Change their format", "" } },
         };
 
@@ -122,7 +126,7 @@ namespace Konbini
                 if (ImageUtil.IsImage(f))
                 {
                     a.Images++; any = true;
-                    foreach (var t in new[] { typeof(ImageCompressorTool), typeof(ImageResizerTool), typeof(ImageUpscalerTool), typeof(BackgroundRemoverTool) })
+                    foreach (var t in new[] { typeof(ImageCompressorTool), typeof(ImageResizerTool), typeof(ImageUpscalerTool), typeof(BackgroundRemoverTool), typeof(ImageToPdfTool), typeof(ExtractTextTool) })
                     { var s = get(t); if (s != null) s.Files.Add(f); }
                 }
                 // Video Compressor accepts what FileDetector calls video (its own Accept rule).
@@ -132,6 +136,13 @@ namespace Konbini
                     foreach (var t in new[] { typeof(VideoCompressorTool), typeof(VideoTrimmerTool), typeof(VideoToGifTool), typeof(VerticalReframeTool), typeof(VideoUpscalerTool) })
                     { var s = get(t); if (s != null) s.Files.Add(f); }
                 }
+                // The PDF tools accept what FileDetector calls a PDF. Merge PDF is only offered for two or more (below).
+                if (kind != null && kind.Category == Category.Pdf)
+                {
+                    var s = get(typeof(MergePdfTool)); if (s != null) s.Files.Add(f);
+                    s = get(typeof(CompressPdfTool)); if (s != null) s.Files.Add(f);
+                    s = get(typeof(ExtractTextTool)); if (s != null) s.Files.Add(f);
+                }
                 if (convertible)
                 {
                     var s = get(typeof(FileConverterTool)); if (s != null) s.Files.Add(f);
@@ -140,7 +151,7 @@ namespace Konbini
                 if (!any) { a.Unsupported++; if (a.UnsupportedFiles.Count < 50) a.UnsupportedFiles.Add(f); }
             }
 
-            a.Suggestions = byTool.Values.Where(s => s.Files.Count > 0)
+            a.Suggestions = byTool.Values.Where(s => s.Files.Count > (s.Tool is MergePdfTool ? 1 : 0))
                 .OrderByDescending(s => s.Files.Count).ThenBy(s => s.Priority).ToList();
             return a;
         }

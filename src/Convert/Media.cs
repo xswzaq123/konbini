@@ -198,6 +198,30 @@ namespace Konbini.Conversion
             return outputs;
         }
 
+        /// <summary>The first page rendered to fit a box (thumbnails). Null if Windows can't open the PDF.</summary>
+        public static Bitmap FirstPageThumb(string src, int box)
+        {
+            try
+            {
+                var doc = WinRT.Await(Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(WinRT.Open(src)));
+                if (doc.PageCount == 0) return null;
+                using (var page = doc.GetPage(0))
+                using (var stream = new InMemoryRandomAccessStream())
+                {
+                    double w = Math.Max(1, page.Size.Width), h = Math.Max(1, page.Size.Height), s = Math.Min(box / w, box / h);
+                    var opts = new Windows.Data.Pdf.PdfPageRenderOptions
+                    {
+                        DestinationWidth = (uint)Math.Max(1, w * s), DestinationHeight = (uint)Math.Max(1, h * s),
+                        BitmapEncoderId = WinBitmapEncoder.PngEncoderId,
+                        BackgroundColor = Windows.UI.Color.FromArgb(255, 255, 255, 255)
+                    };
+                    WinRT.Await(page.RenderToStreamAsync(stream, opts));
+                    using (var ms = new MemoryStream(WinRT.ReadAll(stream))) using (var img = Image.FromStream(ms)) return new Bitmap(img);
+                }
+            }
+            catch (Exception) { return null; }
+        }
+
         public static void ImagesToPdf(IEnumerable<Bitmap> images, string path, int quality)
         {
             var pdf = new PdfWriter();

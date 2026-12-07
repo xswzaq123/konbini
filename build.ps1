@@ -13,7 +13,7 @@ $src = Get-ChildItem "$PSScriptRoot\src" -Recurse -Filter *.cs | ForEach-Object 
 $refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Xml.dll', 'System.Xml.Linq.dll',
           'System.IO.Compression.dll', 'System.IO.Compression.FileSystem.dll', 'System.Web.Extensions.dll', "$fw\System.Runtime.dll", "$fw\System.Runtime.WindowsRuntime.dll") |
         ForEach-Object { "/r:$_" }
-$winmd = 'Foundation', 'Storage', 'Media', 'Data', 'Graphics', 'UI', 'AI' | ForEach-Object { "/r:$wm\Windows.$_.winmd" }
+$winmd = 'Foundation', 'Storage', 'Media', 'Data', 'Graphics', 'UI', 'AI', 'Globalization' | ForEach-Object { "/r:$wm\Windows.$_.winmd" }
 & "$fw\csc.exe" /nologo /target:winexe /optimize+ /unsafe /platform:anycpu "/win32icon:$PSScriptRoot\installer\konbini.ico" "/resource:$PSScriptRoot\models\realesr-general-x4v3.onnx,Konbini.upscale.onnx" "/resource:$PSScriptRoot\models\u2netp.onnx,Konbini.bglite.onnx" "/out:$PSScriptRoot\dist\Konbini.exe" $refs $winmd $src
 if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 Write-Host "Built dist\Konbini.exe"

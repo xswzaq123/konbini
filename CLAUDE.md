@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer and Video Upscaler. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
+Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Merge PDF, Compress PDF, Image to PDF and Extract Text. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
 
 ## Commands
 
@@ -50,6 +50,40 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Output limits:** `FitScale` keeps output within 4K in either orientation, and odd sizes are cropped to even for `yuv420p`.
 - **Speed:** measured on an RTX 3050, about 200 ms per 384 px tile: 480p→2× ≈ 0.85 fps, 720p→2× ≈ 0.6 fps. "Preview a frame…" measures `MsPerTile` for time estimates and warns past 30 min.
 - **Tests:** `tests\videoupscale.ps1` (`-MTA`, `-cpu` optional). In test scripts, a progress callback passed from PowerShell must only be invoked on the calling thread: AI mode does that, but Fast mode reports from ffmpeg's output thread, so pass `$null` there.
+
+**Merge PDF** (`src\Convert\PdfMerge.cs`, `src\Tools\MergePdf.cs`):
+- **Pages are copied, not re-rendered.** `PdfReader` reads xref tables, xref streams (Flate plus PNG predictors), object streams and `/XRefStm` hybrids. If the xref is damaged it rebuilds the object table by scanning for `N G obj`. Encrypted files are refused with a message.
+- **Writing:** `MergeWriter` copies each picked page's reachable objects with a work queue (no recursion), renumbered, and streams them straight to the file. References to pages that weren't picked become `null`, so links don't drag in the rest of the source. Inherited `Resources`/`MediaBox`/`CropBox`/`Rotate` are copied onto each page. Optional bookmarks: one per file. Source bookmarks and forms aren't kept.
+- **Batch panel merge mode:** `BatchImagePanel.ProcessAll` runs once with `OrderedFiles` (list order) instead of `Process` per file. `MoveSelected` / `SortByName` reorder the list (Alt+↑/↓ too).
+- **Page ranges** (`PdfMerge.ParseRanges`): `1-3, 7, 10-`, backwards `5-1`, blank = all. Kept per file and shown in the Result column.
+- **Home** suggests it only for two or more PDFs.
+- **Tests:** `tests\pdfmerge.ps1` (`-MTA`) builds its own PDFs (classic, object-stream, damaged, encrypted) plus one from "Microsoft Print to PDF", and checks page order by rendering each page's colour.
+
+**Compress PDF** (`src\Convert\PdfCompress.cs`, `src\Tools\CompressPdf.cs`):
+- **Light / Recommended / Strong** copy the whole document with `MergeWriter.CopyWhole` (from the catalog and `/Info`, so bookmarks, links, forms and text are kept, and unused objects are dropped). `StreamTransform` re-encodes images and `StripJunk` drops `/Thumb` and `/PieceInfo`.
+- **Images:** only 8-bit RGB/grey images (DeviceRGB/Gray, Cal*, ICCBased N=1/3) with no `/Mask`, `/Decode` or `/ImageMask` are touched. They're capped at 3000/2000/1400 px on the long side and saved as JPEG at quality 85/75/60. A Flate image is only turned into JPEG if `LooksLikePhoto` (many distinct colours), so line art and screenshots stay sharp. A replacement is kept only if it's at least 10% smaller.
+- **Uncompressed streams** get Flate (`PdfCompress.Zlib`, which writes the zlib header and Adler-32 that PDF needs).
+- **Maximum** renders each page at 150 dpi through Windows.Data.Pdf and writes JPEG pages with `PdfWriter.AddJpegPage(jpeg, px, px, ptW, ptH)`. Text stops being selectable; the UI says so.
+- **Keep original:** if the result isn't smaller, no copy is written and the row says so.
+- **Home** has a one-click Compress for PDFs.
+- **Tests:** `tests\pdfcompress.ps1` (`-MTA`).
+
+**Image to PDF** (`src\Convert\ImagePdf.cs`, `src\Tools\ImageToPdf.cs`):
+- **Streaming writer:** pages go straight to disk, so big batches don't fill memory (`PdfWriter` keeps everything in memory, so don't use it here).
+- **JPEGs are embedded unchanged** unless they have an EXIF rotation or are CMYK. Then they're re-encoded upright at quality 90. Grey JPEGs get `DeviceGray`.
+- **Other formats:** transparency is flattened onto white. They're saved as JPEG if `PdfCompress.LooksLikePhoto`, otherwise lossless Flate.
+- **Layout** (`ImagePdf.Layout`): A4/Letter (the default follows `RegionInfo.IsMetric`), landscape for wide images, fitted and centred inside the margin. "Same shape as each image" uses 150 dpi, kept between 300 and 1728 pt on the long side.
+- **Combine** sets `BatchImagePanel.ProcessAll` in `BeforeRun`; unticked, `Process` makes one PDF per image.
+- **Tests:** `tests\imagepdf.ps1` (`-MTA`).
+
+**Extract Text** (`src\Convert\Ocr.cs`, `src\Tools\ExtractText.cs`):
+- **OCR:** in-box `Windows.Media.Ocr`; `build.ps1` references `Windows.Globalization.winmd` for `Language`.
+- **Languages** are the Windows language packs with OCR (`Ocr.Languages`, the user's preferred one first). If none is installed, the tool says where to add one.
+- **Inputs:** images load with EXIF rotation and are scaled to fit `OcrEngine.MaxImageDimension`; small crops are enlarged up to 3× so letters are big enough. PDF pages are rendered at 300 dpi.
+- **Text layout:** `Ocr.Arrange` rebuilds lines and paragraphs from word boxes. A blank line goes where the gap is over 1.8× the lower-median line gap (or 0.9 line heights), or where the text jumps back up into a new column. Multi-page files get `--- Page N ---` markers.
+- **Output:** a `.txt` (UTF-8 with BOM) per file, or one `Extracted text.txt` via `ProcessAll`. Files with no text get no file. There's a text preview side pane with Copy, and an optional copy-to-clipboard when the run finishes.
+- **Home** offers one-click "Get text" for images and PDFs.
+- **Tests:** `tests\extracttext.ps1` (`-MTA`; skips if no OCR language is installed).
 
 **AI upscaler model:** `models\realesr-general-x4v3.onnx` is Real-ESRGAN (BSD-3), embedded into the exe by `build.ps1` and run through the in-box Windows ML (`Windows.AI.winmd`). It was generated once by `tools\export-model.py` in a throwaway Python virtual environment. The ONNX input is fixed at 464×464 (a 384-pixel tile plus a 40-pixel margin, wider than the model's 34-pixel receptive field so there are no seams). `TILE` in the script must match `Tile`/`Margin` in `src\Upscale\AiUpscaler.cs`.
 
