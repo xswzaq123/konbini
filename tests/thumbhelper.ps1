@@ -1,5 +1,6 @@
 ﻿# Thumbnail Helper tests. Usage: powershell -MTA -NoProfile -ExecutionPolicy Bypass -File tests\thumbhelper.ps1
-# Needs dist\Konbini.exe built first. Uses the embedded Lite background model (CPU or GPU).
+# Needs dist\Konbini.exe built first. Add -offline to skip the YouTube download check. Uses the embedded Lite background model (CPU or GPU).
+param([switch]$offline)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $asm = [Reflection.Assembly]::LoadFile((Resolve-Path "$PSScriptRoot\..\dist\Konbini.exe").Path)
@@ -64,6 +65,28 @@ Check 'feed samples vary' (@($sa | ForEach-Object { $_.Title } | Select-Object -
 $CI = $asm.GetType('Konbini.CardInfo'); $ci = [Activator]::CreateInstance($CI); $ci.Title = 'A very long video title that has to wrap onto a second line and then be cut off with an ellipsis'; $ci.Channel = 'Me'
 $card = $TV.GetMethod('Card').Invoke($null, [object[]]@($v[0].Image, 240, $false, $true, $ci)); Check 'card with title' ($card.Width -eq 240 -and $card.Height -gt 135) "$($card.Width)x$($card.Height)"; $card.Dispose()
 foreach ($x in $sa + $sb) { $x.Dispose() }
+# ---- feed picks: links, own images, cache ----
+$TP = $asm.GetType('Konbini.Thumbs.ThumbPicks'); $TP.GetField('RootOverride').SetValue($null, [string](Join-Path $D 'picks'))
+$ids = $TP.GetMethod('ParseIds').Invoke($null, [object[]]@([string]"https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5`nhttps://youtu.be/jNQXAC9IVRw?si=x youtube.com/shorts/abcdefghijk junk https://example.com/watch?v=short dQw4w9WgXcQ"))
+Check 'parse links' (($ids -join ',') -eq 'dQw4w9WgXcQ,jNQXAC9IVRw,abcdefghijk') ($ids -join ',')
+$p = $TP.GetMethod('Load').Invoke($null, [object[]]@([string]"file:$weak", $false))
+Check 'own image pick is 640x360' ($p.Image.Width -eq 640 -and $p.Image.Height -eq 360 -and $p.Title -eq 'weak') "$($p.Image.Width)x$($p.Image.Height) $($p.Title)"; $p.Dispose()
+Check 'missing file pick is skipped' ($null -eq $TP.GetMethod('Load').Invoke($null, [object[]]@([string]"file:$D\nope.png", $false))) ''
+Check 'uncached link not downloaded when not allowed' ($null -eq $TP.GetMethod('Load').Invoke($null, [object[]]@([string]'yt:dQw4w9WgXcQ', $false))) ''
+$TP.GetMethod('Save').Invoke($null, [object[]]@(,[string[]]@("file:$weak", 'yt:dQw4w9WgXcQ', "file:$weak")))
+Check 'picks saved without duplicates' ($TP.GetMethod('Saved').Invoke($null, $null).Count -eq 2) ''
+if (-not $offline) {
+    foreach ($id in 'dQw4w9WgXcQ', 'jNQXAC9IVRw') {
+        try {
+            $p = $TP.GetMethod('Load').Invoke($null, [object[]]@([string]"yt:$id", $true))
+            Check "download $id" ($p.Image.Width -eq 640 -and (Test-Path (Join-Path $D "picks\yt-$id.jpg"))) "title '$($p.Title)' channel '$($p.Channel)'"; $p.Dispose()
+        } catch { Check "download $id" $false $_.Exception.InnerException.Message }
+    }
+    $p = $TP.GetMethod('Load').Invoke($null, [object[]]@([string]'yt:dQw4w9WgXcQ', $false)); Check 'cached pick loads offline' ($null -ne $p) ''; if ($p) { $p.Dispose() }
+}
+$TP.GetMethod('Clear').Invoke($null, $null)
+Check 'clear removes cache, keeps own images' (@(Get-ChildItem (Join-Path $D 'picks') -Filter 'yt-*').Count -eq 0 -and (Test-Path $weak)) ''
+$TP.GetField('RootOverride').SetValue($null, $null)
 foreach ($x in $v + $v0) { $x.Dispose() }; $rw.Dispose(); $rs.Dispose(); $noisy.Dispose()
 Remove-Item $D -Recurse -Force
 if ($fail) { Write-Host "$fail FAILED" -ForegroundColor Red; exit 1 } else { Write-Host 'ALL PASSED' }

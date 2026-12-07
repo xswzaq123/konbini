@@ -43,6 +43,11 @@ namespace Konbini
         private readonly ComboBox feedPick;
         private readonly Label feedLabel;
         private readonly Button shuffleBtn;
+        private ComboBox feedSource;
+        private Label sourceLabel;
+        private Button addLinksBtn, addImagesBtn, clearPicksBtn;
+        private Control[] feedControls = new Control[0];
+        private List<ThumbSample> picks;
         private Bitmap avatar;
         private List<ThumbSample> samples;
         private int feedSeed = Environment.TickCount, lastFeedWidth;
@@ -114,14 +119,25 @@ namespace Konbini
             feedLabel = Ui.L("In the feed:"); feedLabel.Margin = new Padding(0, 7, 4, 0);
             feedPick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190 };
             shuffleBtn = Theme.SecondaryButton("Shuffle");
-            feedLabel.Visible = feedPick.Visible = shuffleBtn.Visible = false;
+            
             bar.Controls.AddRange(new Control[] { Ui.L("Preview as:"), viewMode, darkMode, status });
             right.Controls.Add(bar, 0, 0);
             var bar2 = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6), WrapContents = true };
             titleBox = new TextBox { Width = 250, MaxLength = 100, Margin = new Padding(3, 4, 10, 0) };
             channelBox = new TextBox { Width = 120, MaxLength = 40, Margin = new Padding(3, 4, 10, 0) };
             var iconBtn = Theme.SecondaryButton("Icon…");
-            bar2.Controls.AddRange(new Control[] { Ui.L("Video title:"), titleBox, Ui.L("Channel:"), channelBox, iconBtn, feedLabel, feedPick, shuffleBtn });
+            feedSource = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+            feedSource.Items.AddRange(new object[] { "Made-up videos", "My picks", "My picks + made-up" });
+            feedSource.SelectedIndex = 0;
+            sourceLabel = Ui.L("Others:"); sourceLabel.Margin = new Padding(8, 7, 4, 0);
+            addLinksBtn = Theme.SecondaryButton("Add links…"); addImagesBtn = Theme.SecondaryButton("Add images…"); clearPicksBtn = Theme.SecondaryButton("Clear picks");
+            bar2.Controls.AddRange(new Control[] { Ui.L("Video title:"), titleBox, Ui.L("Channel:"), channelBox, iconBtn, feedLabel, feedPick, sourceLabel, feedSource, shuffleBtn, addLinksBtn, addImagesBtn, clearPicksBtn });
+            feedControls = new Control[] { feedLabel, feedPick, sourceLabel, feedSource, shuffleBtn, addLinksBtn, addImagesBtn, clearPicksBtn };
+            foreach (var c in feedControls) c.Visible = false;
+            feedSource.SelectedIndexChanged += delegate { if (viewMode.SelectedIndex == 3) ShowTiles(); };
+            addLinksBtn.Click += delegate { AddLinks(); };
+            addImagesBtn.Click += delegate { AddImages(); };
+            clearPicksBtn.Click += delegate { ClearPicks(); };
             bar2.SetFlowBreak(iconBtn, true);
             right.Controls.Add(bar2, 0, 1);
             tiles = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true };
@@ -324,7 +340,8 @@ namespace Konbini
         private void ShowTiles()
         {
             bool feed = viewMode.SelectedIndex == 3;
-            feedPick.Visible = feedLabel.Visible = shuffleBtn.Visible = feed;
+            foreach (var c in feedControls) c.Visible = feed;
+            if (feedSource != null && feedSource.Parent != null) { feedSource.Parent.PerformLayout(); if (feedSource.Parent.Parent != null) feedSource.Parent.Parent.PerformLayout(); }
             tiles.SuspendLayout();
             ClearTiles();
             if (feed) ShowFeed();
@@ -360,7 +377,7 @@ namespace Konbini
             tiles.ResumeLayout();
         }
 
-        /// <summary>The chosen thumbnail in a 3-column home feed among made-up videos, at a random spot.</summary>
+        /// <summary>The chosen thumbnail in a 3-column home feed among other videos (made up, the user's picks, or both), at a random spot.</summary>
         private void ShowFeed()
         {
             var shown = Shown();
@@ -369,42 +386,138 @@ namespace Konbini
                 tiles.Controls.Add(Theme.MutedLabel("Open a thumbnail first, then see how it stands out among other videos."));
                 return;
             }
-            if (samples == null)
-                samples = ThumbSamples.Make(feedSeed, 11);
+            int source = Math.Max(0, feedSource.SelectedIndex); // 0 made up, 1 my picks, 2 both
+            if (picks == null) LoadPicks();
+            var rnd = new Random(feedSeed);
+            var others = new List<ThumbSample>();
+            if (source != 0) others.AddRange(picks.OrderBy(x => rnd.Next()).Take(8));
+            if (source == 0 || (source == 2 && others.Count < 8))
+            {
+                if (samples == null) samples = ThumbSamples.Make(feedSeed, 8);
+                others.AddRange(samples.Take(8 - others.Count));
+            }
+            others = others.OrderBy(x => rnd.Next()).ToList();
             var mine = shown[Math.Max(0, Math.Min(shown.Count - 1, feedPick.SelectedIndex))];
             int avail = Math.Max(480, tiles.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 8);
             lastFeedWidth = tiles.ClientSize.Width;
-            int cols = 3, gap = 14;
+            int cols = 3, gap = 14, total = others.Count + 1, rows = (total + cols - 1) / cols;
             int cw = Math.Max(150, Math.Min(360, (avail - gap * (cols - 1)) / cols));
-            int slot = new Random(feedSeed).Next(cols * 3);
+            int slot = rnd.Next(total);
             bool dark = darkMode.Checked;
             var cards = new List<Bitmap>();
             try
             {
-                for (int i = 0, s = 0; i < cols * 3; i++)
+                for (int i = 0, s = 0; i < total; i++)
                 {
                     if (i == slot) cards.Add(Card(mine.Image, cw, false, dark, MyCard()));
                     else
                     {
-                        var smp = samples[s++];
+                        var smp = others[s++];
                         cards.Add(Card(smp.Image, cw, false, dark, new CardInfo { Title = smp.Title, Channel = smp.Channel, Meta = smp.Meta, Length = smp.Length, AvatarColour = smp.AvatarColour }));
                     }
                 }
                 int ch = cards.Max(c => c.Height);
-                var grid = new Bitmap(cols * cw + gap * (cols - 1) + 2 * gap, 3 * ch + 2 * gap + 2 * gap, PixelFormat.Format24bppRgb);
+                var grid = new Bitmap(cols * cw + gap * (cols - 1) + 2 * gap, rows * ch + (rows - 1) * gap + 2 * gap, PixelFormat.Format24bppRgb);
                 using (var g = Graphics.FromImage(grid))
                 {
                     g.Clear(dark ? Color.FromArgb(15, 15, 15) : Color.White);
                     for (int i = 0; i < cards.Count; i++) g.DrawImage(cards[i], gap + (i % cols) * (cw + gap), gap + (i / cols) * (ch + gap));
                 }
                 tiles.Controls.Add(new PictureBox { Image = grid, SizeMode = PictureBoxSizeMode.AutoSize, Margin = Padding.Empty });
-                var where = Theme.MutedLabel("Does yours catch your eye first? It's in row " + (slot / cols + 1) + ", column " + (slot % cols + 1) +
-                    ". The other videos are made up, drawn in different styles. Shuffle to move it and change them.");
+                string about = source == 0 ? "The other videos are made up, drawn in different styles."
+                    : picks.Count == 0 ? "You haven't added any videos yet: use Add links… or Add images…" + (source == 2 ? " Made-up ones fill the gaps." : "")
+                    : "The others are your " + picks.Count + " pick" + (picks.Count == 1 ? "" : "s") + (source == 2 && others.Any(o => samples != null && samples.Contains(o)) ? ", with made-up ones filling the gaps." : ".");
+                var where = Theme.MutedLabel("Does yours catch your eye first? It's in row " + (slot / cols + 1) + ", column " + (slot % cols + 1) + ". " + about + " Shuffle to move it.");
                 where.MaximumSize = new Size(grid.Width, 0); where.UseMnemonic = false; where.Margin = new Padding(0, 8, 0, 0);
                 tiles.SetFlowBreak(tiles.Controls[0], true);
                 tiles.Controls.Add(where);
             }
             finally { foreach (var c in cards) c.Dispose(); }
+        }
+
+        // Cached picks only: nothing is downloaded here.
+        private void LoadPicks()
+        {
+            if (picks != null) foreach (var p in picks) p.Dispose();
+            picks = new List<ThumbSample>();
+            foreach (var key in ThumbPicks.Saved())
+            {
+                try { var s = ThumbPicks.Load(key, false); if (s != null) picks.Add(s); }
+                catch (Exception) { }
+            }
+            clearPicksBtn.Text = picks.Count > 0 ? "Clear picks (" + picks.Count + ")" : "Clear picks";
+        }
+
+        private void AddLinks()
+        {
+            string text = null;
+            using (var f = new Form { Text = "Add YouTube videos", FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent, AutoScaleMode = AutoScaleMode.Dpi, Font = Theme.Body, ClientSize = new Size(520, 300) })
+            {
+                var lay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(12) };
+                lay.RowStyles.Add(new RowStyle(SizeType.AutoSize)); lay.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); lay.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                var hint = new Label { AutoSize = true, MaximumSize = new Size(490, 0), UseMnemonic = false, Margin = new Padding(0, 0, 0, 6),
+                    Text = "Paste links to videos you compete with, one per line (youtube.com/watch?v=…, youtu.be/…, or Shorts). Only each video's thumbnail, title and channel name are downloaded from YouTube, and they're kept on this PC." };
+                var box = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, AcceptsReturn = true };
+                var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 8, 0, 0) };
+                var ok = Theme.PrimaryButton("Add"); ok.DialogResult = DialogResult.OK;
+                var cancel = Theme.SecondaryButton("Cancel"); cancel.DialogResult = DialogResult.Cancel;
+                buttons.Controls.Add(ok); buttons.Controls.Add(cancel);
+                lay.Controls.Add(hint, 0, 0); lay.Controls.Add(box, 0, 1); lay.Controls.Add(buttons, 0, 2);
+                f.Controls.Add(lay); f.AcceptButton = null; f.CancelButton = cancel;
+                Theme.Apply(f);
+                if (f.ShowDialog(FindForm()) != DialogResult.OK) return;
+                text = box.Text;
+            }
+            var ids = ThumbPicks.ParseIds(text);
+            if (ids.Count == 0) { MessageBox.Show(FindForm(), "No YouTube video links were found in that text.", "Thumbnail Helper"); return; }
+            status.Text = "Downloading " + ids.Count + " thumbnail" + (ids.Count == 1 ? "" : "s") + "…";
+            addLinksBtn.Enabled = false;
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                var added = new List<string>(); var errors = new List<string>();
+                foreach (var id in ids)
+                {
+                    try { using (ThumbPicks.Load("yt:" + id, true)) { } added.Add("yt:" + id); }
+                    catch (Exception ex) { errors.Add(id + ": " + ex.Message); }
+                }
+                if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)delegate { addLinksBtn.Enabled = true; PicksAdded(added, errors); });
+            });
+        }
+
+        private void AddImages()
+        {
+            using (var d = new OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp", Multiselect = true, Title = "Choose thumbnails to compare with" })
+            {
+                if (d.ShowDialog(FindForm()) != DialogResult.OK) return;
+                var added = new List<string>(); var errors = new List<string>();
+                foreach (var f in d.FileNames)
+                {
+                    try { using (ThumbPicks.Load("file:" + f, false)) { } added.Add("file:" + f); }
+                    catch (Exception ex) { errors.Add(Path.GetFileName(f) + ": " + ex.Message); }
+                }
+                PicksAdded(added, errors);
+            }
+        }
+
+        private void PicksAdded(List<string> added, List<string> errors)
+        {
+            try { ThumbPicks.Save(ThumbPicks.Saved().Concat(added)); }
+            catch (Exception ex) { errors.Add("Couldn't save the list: " + BatchImagePanel.FriendlyError(ex)); }
+            LoadPicks();
+            status.Text = "Added " + added.Count + ". " + picks.Count + " pick" + (picks.Count == 1 ? "" : "s") + " in all.";
+            if (added.Count > 0 && feedSource.SelectedIndex == 0) feedSource.SelectedIndex = 2;
+            if (viewMode.SelectedIndex != 3) viewMode.SelectedIndex = 3; else ShowTiles();
+            if (errors.Count > 0) MessageBox.Show(FindForm(), "Some couldn't be added:\n\n" + string.Join("\n", errors.Take(10).ToArray()), "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        private void ClearPicks()
+        {
+            if (picks == null) LoadPicks();
+            if (picks.Count == 0) return;
+            if (MessageBox.Show(FindForm(), "Remove all " + picks.Count + " picks from the feed? Downloaded YouTube thumbnails are deleted from the cache; your own image files aren't touched.", "Thumbnail Helper", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            try { ThumbPicks.Clear(); } catch (Exception ex) { MessageBox.Show(FindForm(), "Couldn't clear: " + BatchImagePanel.FriendlyError(ex), "Thumbnail Helper"); }
+            LoadPicks();
+            ShowTiles();
         }
 
         private void Shuffle()
@@ -476,9 +589,10 @@ namespace Konbini
                         g.DrawImage(thumb, r);
                         g.ResetClip();
                     }
+                    if (!string.IsNullOrEmpty(info.Length))
                     using (var f = new Font("Segoe UI", side ? 7.5f : 9f * s, FontStyle.Bold, GraphicsUnit.Point))
                     {
-                        string len = info.Length ?? "12:34";
+                        string len = info.Length;
                         var sz = g.MeasureString(len, f);
                         var badge = new RectangleF(tw - sz.Width - 8, th - sz.Height - 6, sz.Width + 2, sz.Height);
                         using (var p = Theme.RoundRect(badge, 3)) using (var b = new SolidBrush(Color.FromArgb(205, 0, 0, 0))) g.FillPath(b, p);
@@ -573,6 +687,7 @@ namespace Konbini
                 if (original.Image != null) original.Image.Dispose();
                 if (avatar != null) avatar.Dispose();
                 if (samples != null) foreach (var x in samples) x.Dispose();
+                if (picks != null) foreach (var x in picks) x.Dispose();
             }
             base.Dispose(disposing);
         }
