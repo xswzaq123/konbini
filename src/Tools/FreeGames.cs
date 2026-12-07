@@ -26,6 +26,8 @@ namespace Konbini
 
         private readonly ComboBox show, sort;
         private readonly Button storeBtn;
+        private readonly Button paidTab, freeTab;
+        private bool paidOnly = true;
         private readonly ContextMenuStrip storeMenu;
         private readonly Button refresh;
         private readonly Label status;
@@ -44,10 +46,19 @@ namespace Konbini
         public FreeGamesView()
         {
             Dock = DockStyle.Fill; Font = Theme.Body; BackColor = Theme.Bg;
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             Controls.Add(root);
+
+            // tabs: paid games that are free for a while, and games that are free anyway (playtests, betas, free-to-play)
+            var tabs = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, 0, 0, 6) };
+            paidTab = Theme.SecondaryButton("Free to keep"); freeTab = Theme.SecondaryButton("Free releases");
+            paidTab.Margin = new Padding(0, 0, 6, 0); freeTab.Margin = Padding.Empty;
+            tabs.Controls.Add(paidTab); tabs.Controls.Add(freeTab);
+            root.Controls.Add(tabs, 0, 0);
+            paidTab.Click += delegate { SetTab(true); }; freeTab.Click += delegate { SetTab(false); };
+            SetTab(true, false);
 
             var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, 0, 0, 4) };
             storeBtn = Theme.SecondaryButton(""); storeBtn.Margin = new Padding(0, 3, 14, 3); storeBtn.AutoSize = true; storeBtn.MinimumSize = new Size(170, 0);
@@ -62,14 +73,14 @@ namespace Konbini
             bar.Controls.Add(Lbl("Show:")); bar.Controls.Add(show);
             bar.Controls.Add(Lbl("Sort:")); bar.Controls.Add(sort);
             bar.Controls.Add(refresh);
-            root.Controls.Add(bar, 0, 0);
+            root.Controls.Add(bar, 0, 1);
 
             status = Theme.MutedLabel(""); status.UseMnemonic = false; status.Dock = DockStyle.Fill; status.Margin = new Padding(2, 0, 0, 8);
-            root.Controls.Add(status, 0, 1);
+            root.Controls.Add(status, 0, 2);
 
             grid = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true, Margin = Padding.Empty, Padding = new Padding(0, 0, 0, 8) };
             grid.AutoScroll = false; grid.HorizontalScroll.Maximum = 0; grid.HorizontalScroll.Visible = false; grid.HorizontalScroll.Enabled = false; grid.AutoScroll = true;
-            root.Controls.Add(grid, 0, 2);
+            root.Controls.Add(grid, 0, 3);
 
             show.SelectedIndex = 0; sort.SelectedIndex = 0;
             show.SelectedIndexChanged += delegate { Fill(); };
@@ -169,6 +180,15 @@ namespace Konbini
             });
         }
 
+        /// <summary>Switches between paid games made free (true) and free releases (false).</summary>
+        public void SetTab(bool paid, bool refill = true)
+        {
+            paidOnly = paid;
+            paidTab.Tag = paid ? Theme.ToggleOn : Theme.ToggleOff; freeTab.Tag = paid ? Theme.ToggleOff : Theme.ToggleOn;
+            Theme.Apply(paidTab); Theme.Apply(freeTab);
+            if (refill) Fill();
+        }
+
         public List<Giveaway> Shown { get; private set; }
 
         /// <summary>Applies the filters and sort, and rebuilds the tiles.</summary>
@@ -177,6 +197,10 @@ namespace Konbini
             IEnumerable<Giveaway> q = all.Where(g => GamerPower.OnAny(g, Settings.FreeGameStores));
             if (show.SelectedIndex == 0) q = q.Where(GamerPower.IsGame);
             else if (show.SelectedIndex == 1) q = q.Where(g => !GamerPower.IsGame(g));
+            var inStores = q.ToList();
+            int paidCount = inStores.Count(GamerPower.WasPaid), freeCount = inStores.Count - paidCount;
+            paidTab.Text = "Free to keep (was paid)  " + paidCount; freeTab.Text = "Free releases  " + freeCount;
+            q = inStores.Where(g => GamerPower.WasPaid(g) == paidOnly);
             if (sort.SelectedIndex == 0) q = q.OrderBy(g => g.Ends.HasValue ? 0 : 1).ThenBy(g => g.Ends ?? DateTime.MaxValue).ThenByDescending(g => g.Published);
             else if (sort.SelectedIndex == 1) q = q.OrderByDescending(g => g.Published);
             else q = q.OrderByDescending(g => g.WorthValue).ThenBy(g => g.Ends ?? DateTime.MaxValue);
@@ -197,7 +221,7 @@ namespace Konbini
             grid.ResumeLayout();
             SizeTiles();
             double worth = Shown.Where(GamerPower.IsGame).Sum(g => g.WorthValue);
-            status.Text = Shown.Count == 0 ? (all.Count == 0 ? "No giveaways right now." : "Nothing free on the picked stores right now. Try All stores.")
+            status.Text = Shown.Count == 0 ? (all.Count == 0 ? "No giveaways right now." : (paidOnly ? "No paid games are free on the picked stores right now." : "No free releases on the picked stores right now.") + (Settings.FreeGameStores.Count > 0 ? " Try All stores." : ""))
                 : Shown.Count + (Shown.Count == 1 ? " giveaway" : " giveaways") + (worth >= 1 ? " · about $" + Math.Round(worth).ToString("N0") + " of games" : "")
                   + " · click one to open it in your browser and claim it on the store. Listings from GamerPower.";
             LoadCovers();

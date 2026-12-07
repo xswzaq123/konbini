@@ -28,6 +28,7 @@ Check 'store filters' ($on.Invoke($null, @($zi, 'Epic Games Store')) -and -not $
 $so = $GP.GetMethod('StoresOf').Invoke($null, @($list[2])); $names = @($so | % { $GP.GetField('Stores').GetValue($null)[$_][2] })
 Check 'badges for GOG + DRM-free' (($names -join ',') -eq 'GOG,DRM-FREE') ($names -join ',')
 Check 'DLC is not a game' (-not $GP.GetMethod('IsGame').Invoke($null, @($list[1])) -and $GP.GetMethod('IsGame').Invoke($null, @($zi))) ''
+Check 'was-paid split' ($GP.GetMethod('WasPaid').Invoke($null, @($zi)) -and -not $GP.GetMethod('WasPaid').Invoke($null, @($list[1]))) ''
 Check 'empty answer parses' ($GP.GetMethod('Parse').Invoke($null, @('{"status":0,"status_message":"No active giveaways"}')).Count -eq 0) ''
 $err = $null; try { $GP.GetMethod('Parse').Invoke($null, @('<html>')) } catch { $err = $_.Exception.InnerException }; Check 'garbage gives a friendly error' ($err -is [IO.InvalidDataException]) ''
 
@@ -49,12 +50,12 @@ Check 'page lists full games by default' ($v.Shown.Count -eq 3) "$($v.Shown.Coun
 Check 'ending soonest first' ($v.Shown[0].Name -eq 'Zi') $v.Shown[0].Name
 $NP = [Reflection.BindingFlags]'NonPublic,Instance'; $show = $v.GetType().GetField('show', $NP).GetValue($v)
 $fgs = $ST.GetField('FreeGameStores').GetValue($null); $savedStores = @($fgs)
-$show.SelectedIndex = 2; $v.PickStores([string[]]@('Ubisoft'))
-Check 'Ubisoft + Everything shows the DLC' ($v.Shown.Count -eq 1 -and $v.Shown[0].Name -eq 'Some Pack') ''
-$v.PickStores([string[]]@('Epic Games Store', 'GOG'))
+$show.SelectedIndex = 2; $v.SetTab($false, $true); $v.PickStores([string[]]@('Ubisoft'))
+Check 'free releases tab: Ubisoft DLC with no price' ($v.Shown.Count -eq 1 -and $v.Shown[0].Name -eq 'Some Pack') ''
+$v.SetTab($true, $true); $v.PickStores([string[]]@('Epic Games Store', 'GOG'))
 Check 'multi-select: Epic + GOG' ($v.Shown.Count -eq 2) "$($v.Shown.Count)"
 $v.PickStores([string[]]@($GP.GetField('Stores').GetValue($null) | % { $_[0] }))
-Check 'every store ticked = all stores' ($fgs.Count -eq 0 -and $v.Shown.Count -eq 4) ''
+Check 'every store ticked = all stores' ($fgs.Count -eq 0 -and $v.Shown.Count -eq 3) ''
 $fgs.Clear(); foreach ($n in $savedStores) { [void]$fgs.Add($n) }
 $form.Close(); $GP.GetField('FeedOverride').SetValue($null, $null)
 

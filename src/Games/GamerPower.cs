@@ -150,6 +150,9 @@ namespace Konbini.Games
             return false;
         }
 
+        /// <summary>A paid game (or DLC) that is free for a while; false for things that are free anyway (worth "N/A": playtests, betas, free-to-play).</summary>
+        public static bool WasPaid(Giveaway g) { return g.WorthValue > 0; }
+
         public static bool IsGame(Giveaway g) { return !string.Equals(g.Type, "DLC", StringComparison.OrdinalIgnoreCase); }
 
         /// <summary>Only https links on GamerPower's own host are kept; everything else becomes "".</summary>
