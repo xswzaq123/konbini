@@ -259,8 +259,14 @@ namespace Konbini
             }
             tiles.Controls.Clear();
             int mode = Math.Max(0, viewMode.SelectedIndex);
-            foreach (var v in variants)
+            // The original comes first so the versions can be compared with it. It's shown, not owned: never disposed here.
+            var shown = new List<ThumbVariant>();
+            if (report != null && variants.Count > 0)
+                shown.Add(new ThumbVariant { Name = "Your original", Why = "Score " + report.Score + " / 100. Compare the versions with this.", Image = report.Canvas });
+            shown.AddRange(variants);
+            foreach (var v in shown)
             {
+                bool isOriginal = !variants.Contains(v);
                 var mock = Mock(v.Image, mode, darkMode.Checked);
                 var tile = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = new Padding(0, 0, 14, 14) };
                 var pb = new PictureBox { Image = mock, SizeMode = PictureBoxSizeMode.AutoSize, Margin = Padding.Empty };
@@ -269,7 +275,8 @@ namespace Konbini
                 var export = Theme.SecondaryButton("Export…");
                 var variant = v;
                 export.Click += delegate { Export(variant); };
-                tile.Controls.Add(pb); tile.Controls.Add(name); tile.Controls.Add(why); tile.Controls.Add(export);
+                tile.Controls.Add(pb); tile.Controls.Add(name); tile.Controls.Add(why);
+                if (!isOriginal) tile.Controls.Add(export); else export.Dispose();
                 tiles.Controls.Add(tile);
             }
             Theme.Apply(tiles);
