@@ -22,6 +22,9 @@ namespace Konbini.Games
         /// <summary>Set when the giveaway has finished: it left the feed or its end date passed. From local history.</summary>
         public DateTime? EndedAt;
         public bool Ended { get { return EndedAt.HasValue; } }
+        /// <summary>Not free yet: an announced giveaway (from Epic's own feed) that starts at StartsAt.</summary>
+        public DateTime? StartsAt;
+        public bool Upcoming { get { return StartsAt.HasValue; } }
 
         /// <summary>The worth as a number for sorting, 0 when it's "N/A".</summary>
         public double WorthValue
@@ -145,6 +148,7 @@ namespace Konbini.Games
                 var d = o as IDictionary<string, object>;
                 if (d == null) continue;
                 if (!string.Equals(S(d, "status"), "Active", StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(S(d, "type"), "Other", StringComparison.OrdinalIgnoreCase)) continue;   // not games (e.g. GamerPower's own browser extension)
                 var g = new Giveaway
                 {
                     Title = S(d, "title"), Worth = S(d, "worth"), Type = S(d, "type"), Platforms = S(d, "platforms"),
@@ -182,18 +186,26 @@ namespace Konbini.Games
         public static bool IsGame(Giveaway g) { return !string.Equals(g.Type, "DLC", StringComparison.OrdinalIgnoreCase); }
 
         /// <summary>Only https links on GamerPower's own host are kept; everything else becomes "".</summary>
-        public static string SafeUrl(string u)
+        public static string SafeUrl(string u) { return SafeUrlOn(u, Host); }
+
+        /// <summary>Hosts covers may come from: GamerPower, and Epic's image CDN (for upcoming games).</summary>
+        public static readonly string[] ImageHosts = { Host, EpicFree.ImageHost };
+        /// <summary>Hosts a tile may open in the browser.</summary>
+        public static readonly string[] OpenHosts = { Host, EpicFree.StoreHost };
+
+        /// <summary>The link if it's https on one of the given hosts, else "".</summary>
+        public static string SafeUrlOn(string u, params string[] hosts)
         {
             Uri uri;
-            if (string.IsNullOrEmpty(u) || !Uri.TryCreate(u, UriKind.Absolute, out uri)) return "";
-            if (uri.Scheme != Uri.UriSchemeHttps || !string.Equals(uri.Host, Host, StringComparison.OrdinalIgnoreCase)) return "";
-            return uri.AbsoluteUri;
+            if (string.IsNullOrEmpty(u) || !Uri.TryCreate(u, UriKind.Absolute, out uri) || uri.Scheme != Uri.UriSchemeHttps) return "";
+            foreach (var h in hosts) if (string.Equals(uri.Host, h, StringComparison.OrdinalIgnoreCase)) return uri.AbsoluteUri;
+            return "";
         }
 
         /// <summary>Downloads a cover image (same host, size-limited, must decode). Null on any failure.</summary>
         public static Bitmap FetchImage(string url)
         {
-            if (SafeUrl(url).Length == 0) return null;
+            if (SafeUrlOn(url, ImageHosts).Length == 0) return null;
             try
             {
                 var data = Get(url, MaxImage);
@@ -203,15 +215,17 @@ namespace Konbini.Games
             catch (Exception) { return null; }
         }
 
-        static byte[] Get(string url, int max)
+        /// <summary>HTTPS GET; the final address after redirects must be on the same host as the request. Size-limited.</summary>
+        internal static byte[] Get(string url, int max)
         {
+            string host = new Uri(url).Host;
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.Timeout = 15000; req.ReadWriteTimeout = 15000; req.UserAgent = "Konbini";
             req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
             using (var resp = (HttpWebResponse)req.GetResponse())
             {
-                if (resp.ResponseUri.Scheme != Uri.UriSchemeHttps || !string.Equals(resp.ResponseUri.Host, Host, StringComparison.OrdinalIgnoreCase))
+                if (resp.ResponseUri.Scheme != Uri.UriSchemeHttps || !string.Equals(resp.ResponseUri.Host, host, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("The request was redirected somewhere unexpected, so it was stopped.");
                 using (var s = resp.GetResponseStream())
                 using (var ms = new MemoryStream())

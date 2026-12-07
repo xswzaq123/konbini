@@ -48,6 +48,19 @@ Check 'past its end date: ended' ($zi2.Ended -and $zi2.EndedAt -eq [datetime]'20
 $r3 = $wh.Invoke($null, @($fewer, [datetime]'2027-02-01'))
 Check 'ended over 30 days ago: dropped' (-not ($r3 | ? { $_.Id -eq 4 })) ''
 
+# Upcoming (Epic): only 0%-price offers that haven't started; links and covers only on Epic's hosts.
+$EF = $asm.GetType('Konbini.Games.EpicFree')
+$epic = '{"data":{"Catalog":{"searchStore":{"elements":[' +
+  '{"title":"Mystery Game 1","description":"m","keyImages":[{"type":"OfferImageWide","url":"https://cdn1.epicgames.com/offer/x/wide.jpg"}],"productSlug":null,"catalogNs":{"mappings":[]},"price":{"totalPrice":{"fmtPrice":{"originalPrice":"0"}}},"promotions":{"promotionalOffers":[],"upcomingPromotionalOffers":[{"promotionalOffers":[{"startDate":"2026-12-10T16:00:00.000Z","endDate":"2026-12-17T16:00:00.000Z","discountSetting":{"discountPercentage":0}}]}]}},' +
+  '{"title":"Half Off","keyImages":[],"catalogNs":{"mappings":[{"pageSlug":"half-off"}]},"price":{"totalPrice":{"fmtPrice":{"originalPrice":"$9.99"}}},"promotions":{"upcomingPromotionalOffers":[{"promotionalOffers":[{"startDate":"2026-12-10T16:00:00.000Z","endDate":"2026-12-17T16:00:00.000Z","discountSetting":{"discountPercentage":50}}]}]}},' +
+  '{"title":"Named","keyImages":[{"type":"Thumbnail","url":"https://evil.example/a.jpg"}],"catalogNs":{"mappings":[{"pageSlug":"named-game"}]},"price":{"totalPrice":{"fmtPrice":{"originalPrice":"$19.99"}}},"promotions":{"upcomingPromotionalOffers":[{"promotionalOffers":[{"startDate":"2026-12-10T16:00:00.000Z","endDate":"2026-12-17T16:00:00.000Z","discountSetting":{"discountPercentage":0}}]}]}},' +
+  '{"title":"Already Started","keyImages":[],"catalogNs":{"mappings":[]},"price":{"totalPrice":{"fmtPrice":{"originalPrice":"$5"}}},"promotions":{"upcomingPromotionalOffers":[{"promotionalOffers":[{"startDate":"2026-12-01T16:00:00.000Z","endDate":"2026-12-17T16:00:00.000Z","discountSetting":{"discountPercentage":0}}]}]}}]}}}}'
+$ups = $EF.GetMethod('Parse').Invoke($null, @($epic, [datetime]::SpecifyKind([datetime]'2026-12-08 12:00', 'Utc')))
+Check 'upcoming: free and not started only' ($ups.Count -eq 2) "$($ups.Count)"
+$mg = $ups | ? { $_.Title -eq 'Mystery Game 1' }; $ng = $ups | ? { $_.Title -eq 'Named' }
+Check 'mystery: free-games page, Epic cover, no price' ($mg.OpenUrl -eq 'https://store.epicgames.com/en-US/free-games' -and $mg.ThumbUrl -like 'https://cdn1.epicgames.com/*' -and $mg.Worth -eq '' -and $mg.Upcoming) ''
+Check 'named: store page, other cover host refused' ($ng.OpenUrl -eq 'https://store.epicgames.com/en-US/p/named-game' -and $ng.ThumbUrl -eq '' -and $ng.WorthValue -eq 19.99) ''
+
 # Off by default; turning it on is remembered separately from the disabled list.
 $en = $ST.GetField('EnabledTools').GetValue($null); $saved = @($en)
 $en.Clear(); Check 'off by default' (-not $ST.GetMethod('IsEnabled', [Type[]]@([string])).Invoke($null, @('Free Games'))) ''
@@ -55,7 +68,7 @@ $ST.GetMethod('SetEnabled').Invoke($null, @('Free Games', $true)); Check 'can be
 $en.Clear(); foreach ($n in $saved) { [void]$en.Add($n) }
 
 # The page, fed from the sample.
-$GP.GetField('FeedOverride').SetValue($null, $sample); $asm.GetType('Konbini.FreeGamesView').GetField('NoCovers').SetValue($null, $true)
+$EF.GetField('FeedOverride').SetValue($null, $epic); $GP.GetField('FeedOverride').SetValue($null, $sample); $asm.GetType('Konbini.FreeGamesView').GetField('NoCovers').SetValue($null, $true)
 $form = New-Object Windows.Forms.Form; $form.Size = '900,600'
 $v = [Activator]::CreateInstance($asm.GetType('Konbini.FreeGamesView')); $form.Controls.Add($v); $form.Show()
 $sw = [Diagnostics.Stopwatch]::StartNew(); while ($sw.ElapsedMilliseconds -lt 3000 -and $v.Shown -eq $null) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -m 20 }
@@ -70,7 +83,7 @@ Check 'multi-select: Epic + GOG' ($v.Shown.Count -eq 2) "$($v.Shown.Count)"
 $v.PickStores([string[]]@($GP.GetField('Stores').GetValue($null) | % { $_[0] }))
 Check 'every store ticked = all stores' ($fgs.Count -eq 0 -and $v.Shown.Count -eq 3) ''
 $fgs.Clear(); foreach ($n in $savedStores) { [void]$fgs.Add($n) }
-$form.Close(); $GP.GetField('FeedOverride').SetValue($null, $null); Remove-Item -Recurse -Force $HD -ErrorAction SilentlyContinue
+$EF.GetField('FeedOverride').SetValue($null, $null); $form.Close(); $GP.GetField('FeedOverride').SetValue($null, $null); Remove-Item -Recurse -Force $HD -ErrorAction SilentlyContinue
 
 if (-not $offline) {
   $live = $GP.GetMethod('Fetch').Invoke($null, $null)

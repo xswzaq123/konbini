@@ -26,8 +26,9 @@ namespace Konbini
 
         private readonly ComboBox show, sort;
         private readonly Button storeBtn;
-        private readonly Button paidTab, freeTab;
-        private bool paidOnly = true;
+        private readonly Button paidTab, freeTab, upTab;
+        private int tab;   // 0 free to keep (was paid), 1 free releases, 2 upcoming
+        private List<Giveaway> upcoming = new List<Giveaway>();
         private readonly CheckBox showEnded;
         private readonly ContextMenuStrip storeMenu;
         private readonly Button refresh;
@@ -55,11 +56,12 @@ namespace Konbini
             // tabs: paid games that are free for a while, and games that are free anyway (playtests, betas, free-to-play)
             var tabs = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, 0, 0, 6) };
             paidTab = Theme.SecondaryButton("Free to keep"); freeTab = Theme.SecondaryButton("Free releases");
-            paidTab.Margin = new Padding(0, 0, 6, 0); freeTab.Margin = Padding.Empty;
-            tabs.Controls.Add(paidTab); tabs.Controls.Add(freeTab);
+            upTab = Theme.SecondaryButton("Upcoming");
+            paidTab.Margin = freeTab.Margin = new Padding(0, 0, 6, 0); upTab.Margin = Padding.Empty;
+            tabs.Controls.Add(paidTab); tabs.Controls.Add(freeTab); tabs.Controls.Add(upTab);
             root.Controls.Add(tabs, 0, 0);
-            paidTab.Click += delegate { SetTab(true); }; freeTab.Click += delegate { SetTab(false); };
-            SetTab(true, false);
+            paidTab.Click += delegate { ShowTab(0); }; freeTab.Click += delegate { ShowTab(1); }; upTab.Click += delegate { ShowTab(2); };
+            ShowTab(0, false);
 
             var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, 0, 0, 4) };
             storeBtn = Theme.SecondaryButton(""); storeBtn.Margin = new Padding(0, 3, 14, 3); storeBtn.AutoSize = true; storeBtn.MinimumSize = new Size(170, 0);
@@ -173,23 +175,29 @@ namespace Konbini
                 List<Giveaway> list = null; string err = null;
                 try { list = GamerPower.WithHistory(GamerPower.Fetch(), DateTime.Now); }
                 catch (Exception ex) { err = ex.Message; }
+                var up = EpicFree.FetchUpcoming(DateTime.UtcNow);   // extra; never fails the load
                 OnUi(delegate
                 {
                     if (me != job) return;
                     refresh.Enabled = true;
-                    if (err != null) { status.Text = err + (all.Count > 0 ? " Showing the earlier list." : ""); return; }
+                    upcoming = up;
+                    if (err != null) { Fill(); status.Text = err + (all.Count > 0 ? " Showing the earlier list." : ""); return; }
                     all = list;
                     Fill();
                 });
             });
         }
 
-        /// <summary>Switches between paid games made free (true) and free releases (false).</summary>
-        public void SetTab(bool paid, bool refill = true)
+        /// <summary>Test hook kept from before: paid games made free (true) or free releases (false).</summary>
+        public void SetTab(bool paid, bool refill = true) { ShowTab(paid ? 0 : 1, refill); }
+
+        /// <summary>0 free to keep (was paid), 1 free releases, 2 upcoming.</summary>
+        public void ShowTab(int which, bool refill = true)
         {
-            paidOnly = paid;
-            paidTab.Tag = paid ? Theme.ToggleOn : Theme.ToggleOff; freeTab.Tag = paid ? Theme.ToggleOff : Theme.ToggleOn;
-            Theme.Apply(paidTab); Theme.Apply(freeTab);
+            tab = which;
+            var all3 = new[] { paidTab, freeTab, upTab };
+            for (int i = 0; i < 3; i++) { all3[i].Tag = i == which ? Theme.ToggleOn : Theme.ToggleOff; Theme.Apply(all3[i]); }
+            if (showEnded != null) showEnded.Visible = which != 2;   // upcoming games never end before they start
             if (refill) Fill();
         }
 
@@ -205,9 +213,13 @@ namespace Konbini
             var liveOnly = inStores.Where(g => !g.Ended).ToList();
             int paidCount = liveOnly.Count(GamerPower.WasPaid), freeCount = liveOnly.Count - paidCount;
             if (!showEnded.Checked) inStores = liveOnly;
+            var ups = upcoming.Where(g => GamerPower.OnAny(g, Settings.FreeGameStores) && (show.SelectedIndex == 2 || GamerPower.IsGame(g) == (show.SelectedIndex == 0))).ToList();
             paidTab.Text = "Free to keep (was paid)  " + paidCount; freeTab.Text = "Free releases  " + freeCount;
-            q = inStores.Where(g => GamerPower.WasPaid(g) == paidOnly);
-            if (sort.SelectedIndex == 0) q = q.OrderBy(g => g.Ends.HasValue ? 0 : 1).ThenBy(g => g.Ends ?? DateTime.MaxValue).ThenByDescending(g => g.Published);
+            upTab.Text = "Upcoming  " + ups.Count;
+            if (tab == 2) q = ups.OrderBy(g => g.StartsAt);
+            else q = inStores.Where(g => GamerPower.WasPaid(g) == (tab == 0));
+            if (tab == 2) { }
+            else if (sort.SelectedIndex == 0) q = q.OrderBy(g => g.Ends.HasValue ? 0 : 1).ThenBy(g => g.Ends ?? DateTime.MaxValue).ThenByDescending(g => g.Published);
             else if (sort.SelectedIndex == 1) q = q.OrderByDescending(g => g.Published);
             else q = q.OrderByDescending(g => g.WorthValue).ThenBy(g => g.Ends ?? DateTime.MaxValue);
             // live first in the chosen order, then finished ones, most recently ended first
@@ -230,9 +242,11 @@ namespace Konbini
             grid.ResumeLayout();
             SizeTiles();
             double worth = live.Where(GamerPower.IsGame).Sum(g => g.WorthValue);
-            status.Text = Shown.Count == 0 ? (all.Count == 0 ? "No giveaways right now." : (paidOnly ? "No paid games are free on the picked stores right now." : "No free releases on the picked stores right now.") + (Settings.FreeGameStores.Count > 0 ? " Try All stores." : ""))
+            status.Text = Shown.Count == 0 ? (all.Count == 0 ? "No giveaways right now." : (tab == 0 ? "No paid games are free on the picked stores right now." : tab == 1 ? "No free releases on the picked stores right now." : "No upcoming free games announced for the picked stores. Epic usually announces next week's games each Thursday.") + (Settings.FreeGameStores.Count > 0 ? " Try All stores." : ""))
                 : live.Count + (live.Count == 1 ? " giveaway" : " giveaways") + (endedCount > 0 ? " (+" + endedCount + " ended)" : "") + (worth >= 1 ? " · about $" + Math.Round(worth).ToString("N0") + " of games" : "")
                   + " · click one to open it in your browser and claim it on the store. Listings from GamerPower.";
+            if (tab == 2 && Shown.Count > 0)
+                status.Text = Shown.Count + " upcoming · not free yet; come back when it starts. Announced by Epic; GamerPower doesn't list games before they start.";
             LoadCovers();
         }
 
@@ -417,10 +431,13 @@ namespace Konbini
                 string price = Game.WorthValue > 0 ? "Free · was " + Game.Worth : "Free";
                 var green = Theme.IsDark ? Color.FromArgb(52, 211, 153) : Color.FromArgb(4, 120, 87);
                 if (Game.Ended) { green = Theme.Muted; price = Game.WorthValue > 0 ? "Was free · " + Game.Worth : "Was free"; }
+                if (Game.Upcoming) { green = Theme.Accent; price = "Free from " + Game.StartsAt.Value.ToString("ddd d MMM"); }
                 var pw = TextRenderer.MeasureText(g, price, Theme.Bold, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
                 TextRenderer.DrawText(g, price, Theme.Bold, new Point(x, y), green, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-                string end = Game.Ended ? "Ended " + Game.EndedAt.Value.ToString("d MMM") : EndText(Game.Ends, DateTime.Now);
-                bool soon = !Game.Ended && Game.Ends.HasValue && (Game.Ends.Value - DateTime.Now).TotalHours < 48;
+                string end = Game.Ended ? "Ended " + Game.EndedAt.Value.ToString("d MMM")
+                    : Game.Upcoming ? (Game.Ends.HasValue ? "until " + Game.Ends.Value.ToString("d MMM") : "")
+                    : EndText(Game.Ends, DateTime.Now);
+                bool soon = !Game.Ended && !Game.Upcoming && Game.Ends.HasValue && (Game.Ends.Value - DateTime.Now).TotalHours < 48;
                 var ec = soon ? Color.FromArgb(251, 146, 60) : Theme.Muted;
                 TextRenderer.DrawText(g, end, Theme.Body, new Rectangle(x + pw + 8, y, Math.Max(0, w - pw - 8), ln), ec,
                     TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
