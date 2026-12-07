@@ -1116,6 +1116,55 @@ namespace Konbini
     {
         public static Label L(string t) { return new Label { Text = t, AutoSize = true, Margin = new Padding(0, 7, 6, 0) }; }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
+
+        /// <summary>Grey placeholder text shown while the box is empty.</summary>
+        public static void Cue(TextBox tb, string cue)
+        {
+            if (tb.IsHandleCreated) SendMessage(tb.Handle, 0x1501, (IntPtr)1, cue);
+            tb.HandleCreated += delegate { SendMessage(tb.Handle, 0x1501, (IntPtr)1, cue); };
+        }
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TextBox, object> wordDelete = new System.Runtime.CompilerServices.ConditionalWeakTable<TextBox, object>();
+
+        /// <summary>Ctrl+Backspace deletes the word before the caret (WinForms otherwise types a box character).
+        /// Ctrl+Delete deletes the word after it. Safe to call more than once.</summary>
+        public static void WordDelete(TextBox tb)
+        {
+            object seen;
+            if (wordDelete.TryGetValue(tb, out seen)) return;
+            wordDelete.Add(tb, null);
+            tb.KeyDown += (s, e) =>
+            {
+                if (!e.Control || e.Alt || tb.ReadOnly || (e.KeyCode != Keys.Back && e.KeyCode != Keys.Delete)) return;
+                e.SuppressKeyPress = true; e.Handled = true;
+                string t = tb.Text;
+                if (tb.SelectionLength > 0) { int st = tb.SelectionStart; tb.SelectedText = ""; tb.SelectionStart = st; return; }
+                int pos = tb.SelectionStart;
+                if (e.KeyCode == Keys.Back)
+                {
+                    int i = pos;
+                    while (i > 0 && char.IsWhiteSpace(t[i - 1])) i--;
+                    if (i > 0 && char.IsLetterOrDigit(t[i - 1])) while (i > 0 && char.IsLetterOrDigit(t[i - 1])) i--;
+                    else if (i > 0) while (i > 0 && !char.IsLetterOrDigit(t[i - 1]) && !char.IsWhiteSpace(t[i - 1])) i--;
+                    if (i == pos) return;
+                    tb.Select(i, pos - i); tb.SelectedText = ""; tb.SelectionStart = i;
+                }
+                else
+                {
+                    int i = pos;
+                    if (i < t.Length && char.IsLetterOrDigit(t[i])) while (i < t.Length && char.IsLetterOrDigit(t[i])) i++;
+                    else while (i < t.Length && !char.IsLetterOrDigit(t[i]) && !char.IsWhiteSpace(t[i])) i++;
+                    while (i < t.Length && char.IsWhiteSpace(t[i])) i++;
+                    if (i == pos) return;
+                    tb.Select(pos, i - pos); tb.SelectedText = ""; tb.SelectionStart = pos;
+                }
+            };
+            // Ctrl+Backspace arrives as a 0x7F character too; swallow it.
+            tb.KeyPress += (s, e) => { if (e.KeyChar == (char)127) e.Handled = true; };
+        }
+
         public static NumBox Num(int min, int max, int val, int width)
         {
             return new NumBox { Maximum = max, Minimum = min, Value = val, Width = width };

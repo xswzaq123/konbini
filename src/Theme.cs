@@ -140,6 +140,7 @@ namespace Konbini
             {
                 c.BackColor = Input; c.ForeColor = Text;
                 ((TextBox)c).BorderStyle = BorderStyle.FixedSingle;
+                Ui.WordDelete((TextBox)c);
                 NativeTheme(c, IsDark ? "DarkMode_CFD" : null);
             }
             else if (c is NumBox)

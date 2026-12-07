@@ -48,6 +48,8 @@ namespace Konbini
         private Button addLinksBtn, addImagesBtn, clearPicksBtn;
         private Control[] feedControls = new Control[0];
         private List<ThumbSample> picks;
+        private Button exportFeedBtn;
+        private string pastedDir;
         private Bitmap avatar;
         private List<ThumbSample> samples;
         private int feedSeed = Environment.TickCount, lastFeedWidth;
@@ -117,7 +119,7 @@ namespace Konbini
             darkMode = new CheckBox { Text = "Dark mode", Checked = true, AutoSize = true, Margin = new Padding(12, 7, 0, 0) };
             status = Theme.MutedLabel(""); status.Margin = new Padding(12, 7, 0, 0); status.UseMnemonic = false;
             feedLabel = Ui.L("In the feed:"); feedLabel.Margin = new Padding(0, 7, 4, 0);
-            feedPick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190 };
+            feedPick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
             shuffleBtn = Theme.SecondaryButton("Shuffle");
             
             bar.Controls.AddRange(new Control[] { Ui.L("Preview as:"), viewMode, darkMode, status });
@@ -126,13 +128,20 @@ namespace Konbini
             titleBox = new TextBox { Width = 250, MaxLength = 100, Margin = new Padding(3, 4, 10, 0) };
             channelBox = new TextBox { Width = 120, MaxLength = 40, Margin = new Padding(3, 4, 10, 0) };
             var iconBtn = Theme.SecondaryButton("Icon…");
-            feedSource = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+            feedSource = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
             feedSource.Items.AddRange(new object[] { "Made-up videos", "My picks", "My picks + made-up" });
             feedSource.SelectedIndex = 0;
             sourceLabel = Ui.L("Others:"); sourceLabel.Margin = new Padding(8, 7, 4, 0);
             addLinksBtn = Theme.SecondaryButton("Add links…"); addImagesBtn = Theme.SecondaryButton("Add images…"); clearPicksBtn = Theme.SecondaryButton("Clear picks");
-            bar2.Controls.AddRange(new Control[] { Ui.L("Video title:"), titleBox, Ui.L("Channel:"), channelBox, iconBtn, feedLabel, feedPick, sourceLabel, feedSource, shuffleBtn, addLinksBtn, addImagesBtn, clearPicksBtn });
-            feedControls = new Control[] { feedLabel, feedPick, sourceLabel, feedSource, shuffleBtn, addLinksBtn, addImagesBtn, clearPicksBtn };
+            exportFeedBtn = Theme.PrimaryButton("Export this one…");
+            bar2.Controls.AddRange(new Control[] { Ui.L("Video title:"), titleBox, Ui.L("Channel:"), channelBox, iconBtn, feedLabel, feedPick, sourceLabel, feedSource, shuffleBtn, exportFeedBtn, addLinksBtn, addImagesBtn, clearPicksBtn });
+            feedControls = new Control[] { feedLabel, feedPick, sourceLabel, feedSource, shuffleBtn, exportFeedBtn, addLinksBtn, addImagesBtn, clearPicksBtn };
+            bar2.SetFlowBreak(shuffleBtn, true);
+            exportFeedBtn.Click += delegate
+            {
+                var shown = Shown(); int i = feedPick.SelectedIndex;
+                if (i >= 0 && i < shown.Count && variants.Contains(shown[i])) Export(shown[i]);
+            };
             foreach (var c in feedControls) c.Visible = false;
             feedSource.SelectedIndexChanged += delegate { if (viewMode.SelectedIndex == 3) ShowTiles(); };
             addLinksBtn.Click += delegate { AddLinks(); };
@@ -146,7 +155,7 @@ namespace Konbini
             shuffleBtn.Click += delegate { Shuffle(); };
             feedPick.SelectedIndexChanged += delegate { if (viewMode.SelectedIndex == 3) ShowTiles(); };
             var typing = new System.Windows.Forms.Timer { Interval = 250 };
-            typing.Tick += delegate { typing.Stop(); ShowTiles(); };
+            typing.Tick += delegate { typing.Stop(); RefreshCards(); SaveChannel(); };
             EventHandler retype = delegate { typing.Stop(); typing.Start(); };
             titleBox.TextChanged += retype; channelBox.TextChanged += retype;
             Disposed += delegate { typing.Dispose(); };
@@ -165,7 +174,12 @@ namespace Konbini
             makeBtn.Click += delegate { if (report != null) MakeVersions(); else OpenDialog(); };
             textBox.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; makeBtn.PerformClick(); } };
             viewMode.SelectedIndexChanged += delegate { ShowTiles(); };
-            darkMode.CheckedChanged += delegate { ShowTiles(); };
+            darkMode.CheckedChanged += delegate { RefreshCards(); };
+            Ui.Cue(textBox, "e.g. I QUIT");
+            Ui.Cue(titleBox, "Your video title");
+            Ui.Cue(channelBox, "Your channel");
+            LoadChannel();
+            typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(tiles, true, null);
             if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
             {
                 AllowDrop = true;
@@ -174,6 +188,84 @@ namespace Konbini
             }
             Theme.Apply(this);
             ShowEmpty();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.O)) { OpenDialog(); return true; }
+            if (keyData == (Keys.Control | Keys.V) && !(ActiveControlDeep() is TextBox) && Clipboard.ContainsImage()) { PasteImage(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private Control ActiveControlDeep()
+        {
+            var form = FindForm(); Control c = form != null ? form.ActiveControl : null;
+            while (c is ContainerControl && ((ContainerControl)c).ActiveControl != null) c = ((ContainerControl)c).ActiveControl;
+            return c;
+        }
+
+        // A pasted screenshot is saved as a PNG in a temp folder (deleted when the page closes) so it can be analysed like a file.
+        private void PasteImage()
+        {
+            try
+            {
+                using (var img = Clipboard.GetImage())
+                {
+                    if (img == null) return;
+                    if (pastedDir == null) { pastedDir = Path.Combine(Path.GetTempPath(), "konbini-pasted-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(pastedDir); }
+                    string path = Path.Combine(pastedDir, "pasted thumbnail " + DateTime.Now.ToString("HHmmss") + ".png");
+                    img.Save(path, ImageFormat.Png);
+                    Open(path);
+                }
+            }
+            catch (Exception ex) { MessageBox.Show(FindForm(), "Couldn't paste the image: " + BatchImagePanel.FriendlyError(ex), "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        }
+
+        private bool IsPasted { get { return report != null && pastedDir != null && report.Path.StartsWith(pastedDir, StringComparison.OrdinalIgnoreCase); } }
+
+        // The channel name and icon are remembered between sessions (next to the feed picks).
+        private void LoadChannel()
+        {
+            try
+            {
+                string name = Path.Combine(ThumbPicks.Dir, "channel.txt"), icon = Path.Combine(ThumbPicks.Dir, "channel-icon.png");
+                if (File.Exists(name)) channelBox.Text = File.ReadAllText(name, System.Text.Encoding.UTF8).Trim();
+                if (File.Exists(icon)) using (var ms = new MemoryStream(File.ReadAllBytes(icon))) using (var b = new Bitmap(ms)) avatar = new Bitmap(b);
+            }
+            catch (Exception) { }
+        }
+
+        private void SaveChannel()
+        {
+            try
+            {
+                string name = Path.Combine(ThumbPicks.Dir, "channel.txt"), text = channelBox.Text.Trim();
+                if (text.Length == 0 && !File.Exists(name)) return;
+                Directory.CreateDirectory(ThumbPicks.Dir);
+                File.WriteAllText(name, text, new System.Text.UTF8Encoding(true));
+            }
+            catch (Exception) { }
+        }
+
+        /// <summary>Redraws the cards after a title, channel or theme change without rebuilding the page, so it doesn't
+        /// flicker or lose its scroll position.</summary>
+        private void RefreshCards()
+        {
+            var scroll = tiles.AutoScrollPosition;
+            if (viewMode.SelectedIndex == 3) { ShowTiles(); tiles.AutoScrollPosition = new Point(-scroll.X, -scroll.Y); return; }
+            var shown = Shown();
+            var tileList = tiles.Controls.OfType<TableLayoutPanel>().ToList();
+            if (tileList.Count != shown.Count) { ShowTiles(); return; }
+            int mode = Math.Max(0, viewMode.SelectedIndex), tw = mode == 1 ? 168 : mode == 2 ? 640 : 360;
+            var info = MyCard();
+            for (int i = 0; i < shown.Count; i++)
+            {
+                var pb = tileList[i].Controls.OfType<PictureBox>().FirstOrDefault();
+                if (pb == null) continue;
+                var old = pb.Image;
+                pb.Image = Card(shown[i].Image, tw, mode == 1, darkMode.Checked, info);
+                if (old != null) old.Dispose();
+            }
         }
 
         public void AddFiles(IList<string> files)
@@ -254,6 +346,17 @@ namespace Konbini
             scoreLabel.Text = "–";
             checks.Controls.Clear();
             checks.Controls.Add(Theme.MutedLabel("Open a thumbnail to see what's working and what to fix."));
+            ClearTiles();
+            AddHint();
+        }
+
+        private void AddHint()
+        {
+            var hint = new Label { AutoSize = true, Font = new Font(Theme.Body.FontFamily, 12f), UseMnemonic = false, Margin = new Padding(4, 20, 0, 0), MaximumSize = new Size(520, 0),
+                Text = "Open your thumbnail, drop it anywhere on this page, or paste a screenshot with Ctrl+V.\n\nYou'll get a score with fixes, improved versions, and a preview of each one the way YouTube shows it, next to other videos." };
+            hint.Tag = "muted";
+            tiles.Controls.Add(hint);
+            Theme.Apply(tiles);
         }
 
         private void ShowReport()
@@ -349,6 +452,7 @@ namespace Konbini
             {
                 int mode = Math.Max(0, viewMode.SelectedIndex);
                 var shown = Shown();
+                if (shown.Count == 0 && report == null) AddHint();
                 for (int i = 0; i < shown.Count; i++)
                 {
                     var v = shown[i];
@@ -398,6 +502,7 @@ namespace Konbini
             }
             others = others.OrderBy(x => rnd.Next()).ToList();
             var mine = shown[Math.Max(0, Math.Min(shown.Count - 1, feedPick.SelectedIndex))];
+            exportFeedBtn.Enabled = variants.Contains(mine);
             int avail = Math.Max(480, tiles.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 8);
             lastFeedWidth = tiles.ClientSize.Width;
             int cols = 3, gap = 14, total = others.Count + 1, rows = (total + cols - 1) / cols;
@@ -547,6 +652,7 @@ namespace Konbini
                     }
                     if (avatar != null) avatar.Dispose();
                     avatar = sq;
+                    try { Directory.CreateDirectory(ThumbPicks.Dir); sq.Save(Path.Combine(ThumbPicks.Dir, "channel-icon.png"), ImageFormat.Png); } catch (Exception) { }
                     ShowTiles();
                 }
                 catch (Exception) { MessageBox.Show(FindForm(), "That file isn't a readable image.", "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
@@ -565,17 +671,19 @@ namespace Konbini
         {
             int th = tw * 9 / 16;
             float s = side ? 1f : Math.Max(0.7f, Math.Min(1.2f, tw / 360f));
+            float ts = side ? 1f : Math.Max(0.85f, s); // text never gets smaller than this, so it stays readable
             Color page = dark ? Color.FromArgb(15, 15, 15) : Color.White;
             Color text = dark ? Color.FromArgb(241, 241, 241) : Color.FromArgb(15, 15, 15), muted = dark ? Color.FromArgb(170, 170, 170) : Color.FromArgb(96, 96, 96);
-            using (var titleFont = new Font("Segoe UI Semibold", (side ? 13f : 15f) * s, GraphicsUnit.Pixel))
-            using (var smallFont = new Font("Segoe UI", (side ? 12f : 13f) * s, GraphicsUnit.Pixel))
+            using (var titleFont = new Font("Segoe UI Semibold", (side ? 14f : 15f) * ts, GraphicsUnit.Pixel))
+            using (var smallFont = new Font("Segoe UI", (side ? 12f : 13f) * ts, GraphicsUnit.Pixel))
             using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisWord })
             {
-                int titleLine = (int)Math.Ceiling(titleFont.GetHeight()), smallLine = (int)Math.Ceiling(smallFont.GetHeight());
+                const TextFormatFlags One = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+                int titleLine = TextRenderer.MeasureText("Ag", titleFont, Size.Empty, One).Height + 1, smallLine = TextRenderer.MeasureText("Ag", smallFont, Size.Empty, One).Height + 1;
                 int textX = side ? tw + 8 : (int)(48 * s);
                 int w = side ? tw + 220 : tw;
                 int textW = w - textX - 4;
-                int h = side ? Math.Max(th, 2 * titleLine + 2 * smallLine + 6) + 8 : th + (int)(12 * s) + 2 * titleLine + 2 * smallLine + (int)(12 * s);
+                int h = side ? Math.Max(th, 2 * titleLine + 2 * smallLine + 6) + 8 : th + (int)(12 * s) + 2 * titleLine + 2 * smallLine + 10;
                 var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
                 using (var g = Graphics.FromImage(bmp))
                 {
@@ -593,10 +701,11 @@ namespace Konbini
                     using (var f = new Font("Segoe UI", side ? 7.5f : 9f * s, FontStyle.Bold, GraphicsUnit.Point))
                     {
                         string len = info.Length;
-                        var sz = g.MeasureString(len, f);
-                        var badge = new RectangleF(tw - sz.Width - 8, th - sz.Height - 6, sz.Width + 2, sz.Height);
-                        using (var p = Theme.RoundRect(badge, 3)) using (var b = new SolidBrush(Color.FromArgb(205, 0, 0, 0))) g.FillPath(b, p);
-                        g.DrawString(len, f, Brushes.White, badge.X + 1, badge.Y);
+                        var sz = TextRenderer.MeasureText(len, f, Size.Empty, One);
+                        var badge = new Rectangle(tw - sz.Width - 12, th - sz.Height - 8, sz.Width + 8, sz.Height + 2);
+                        using (var p = Theme.RoundRect(badge, 3)) using (var b = new SolidBrush(Color.FromArgb(225, 0, 0, 0))) g.FillPath(b, p);
+                        // ClearType needs an opaque background colour to blend against: the badge's.
+                        TextRenderer.DrawText(g, len, f, badge, Color.White, Color.FromArgb(18, 18, 18), One | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                     }
                     float y = side ? 0 : th + 12 * s;
                     if (!side)
@@ -610,26 +719,47 @@ namespace Konbini
                             using (var b = new SolidBrush(info.AvatarColour)) g.FillEllipse(b, circle);
                             string initial = string.IsNullOrEmpty(info.Channel) ? "" : info.Channel.Substring(0, 1).ToUpperInvariant();
                             using (var f = new Font("Segoe UI Semibold", 16f * s, GraphicsUnit.Pixel))
-                            using (var c = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                                g.DrawString(initial, f, Brushes.White, circle, c);
+                                TextRenderer.DrawText(g, initial, f, Rectangle.Round(circle), Color.White, info.AvatarColour, One | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                         }
                     }
-                    using (var b = new SolidBrush(text)) g.DrawString(info.Title ?? "", titleFont, b, new RectangleF(textX, y, textW, 2 * titleLine), sf);
-                    var titleSize = g.MeasureString(info.Title ?? "", titleFont, textW, sf);
-                    y += Math.Min(2 * titleLine, (int)Math.Ceiling(titleSize.Height)) + 2;
-                    using (var b = new SolidBrush(muted))
+                    // Text is drawn with GDI ClearType (TextRenderer) onto the opaque page colour, so it's as crisp as the rest of the UI.
+                    int ty = (int)y + (side ? 0 : -1);
+                    foreach (var line in TitleLines(info.Title ?? "", titleFont, textW, One))
                     {
-                        g.DrawString(info.Channel ?? "", smallFont, b, new RectangleF(textX, y, textW, smallLine), sf);
-                        g.DrawString(info.Meta ?? "", smallFont, b, new RectangleF(textX, y + smallLine, textW, smallLine), sf);
+                        TextRenderer.DrawText(g, line, titleFont, new Rectangle(textX, ty, textW, titleLine), text, page, One);
+                        ty += titleLine;
                     }
+                    ty += 3;
+                    TextRenderer.DrawText(g, info.Channel ?? "", smallFont, new Rectangle(textX, ty, textW, smallLine), muted, page, One);
+                    TextRenderer.DrawText(g, info.Meta ?? "", smallFont, new Rectangle(textX, ty + smallLine, textW, smallLine), muted, page, One);
                 }
                 return bmp;
             }
         }
 
+        // Word-wraps the title to at most two lines; the second ends in "…" if it doesn't fit, like YouTube.
+        static List<string> TitleLines(string title, Font f, int width, TextFormatFlags flags)
+        {
+            var lines = new List<string>();
+            var words = title.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            string cur = "";
+            for (int i = 0; i < words.Length; i++)
+            {
+                string next = cur.Length == 0 ? words[i] : cur + " " + words[i];
+                if (cur.Length > 0 && TextRenderer.MeasureText(next, f, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width > width)
+                {
+                    if (lines.Count == 1) { lines.Add(string.Join(" ", new[] { cur }.Concat(words.Skip(i)).ToArray())); return lines; }
+                    lines.Add(cur); cur = words[i];
+                }
+                else cur = next;
+            }
+            if (cur.Length > 0) lines.Add(cur);
+            return lines;
+        }
+
         private void Export(ThumbVariant v)
         {
-            string dir = report != null ? Path.GetDirectoryName(report.Path) : null;
+            string dir = report != null && !IsPasted ? Path.GetDirectoryName(report.Path) : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
             string baseName = report != null ? Path.GetFileNameWithoutExtension(report.Path) : "thumbnail";
             using (var d = new SaveFileDialog
             {
@@ -686,6 +816,7 @@ namespace Konbini
                 foreach (var v in variants) v.Dispose();
                 if (original.Image != null) original.Image.Dispose();
                 if (avatar != null) avatar.Dispose();
+                if (pastedDir != null) try { Directory.Delete(pastedDir, true); } catch (Exception) { }
                 if (samples != null) foreach (var x in samples) x.Dispose();
                 if (picks != null) foreach (var x in picks) x.Dispose();
             }

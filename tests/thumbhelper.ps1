@@ -87,6 +87,17 @@ if (-not $offline) {
 $TP.GetMethod('Clear').Invoke($null, $null)
 Check 'clear removes cache, keeps own images' (@(Get-ChildItem (Join-Path $D 'picks') -Filter 'yt-*').Count -eq 0 -and (Test-Path $weak)) ''
 $TP.GetField('RootOverride').SetValue($null, $null)
+# ---- Ctrl+Backspace / Ctrl+Delete delete a word in every themed text box ----
+$TH = $asm.GetType('Konbini.Theme'); $pn = New-Object Windows.Forms.Panel; $tb = New-Object Windows.Forms.TextBox; $pn.Controls.Add($tb)
+$TH.GetMethod('Apply', [type[]]@([Windows.Forms.Control])).Invoke($null, [object[]]@($pn.psobject.BaseObject)); $TH.GetMethod('Apply', [type[]]@([Windows.Forms.Control])).Invoke($null, [object[]]@($pn.psobject.BaseObject))
+$onKey = [Windows.Forms.Control].GetMethod('OnKeyDown', [Reflection.BindingFlags]'NonPublic,Instance')
+function Key($k) { $e = New-Object Windows.Forms.KeyEventArgs ([Windows.Forms.Keys]::Control -bor $k); $onKey.Invoke($tb, [object[]]@($e.psobject.BaseObject)); $e.SuppressKeyPress }
+$tb.Text = 'my big  video!'; $tb.SelectionStart = $tb.Text.Length
+$sup = Key 'Back'; Check 'ctrl+backspace deletes punctuation run' ($tb.Text -eq 'my big  video' -and $sup) "'$($tb.Text)'"
+[void](Key 'Back'); Check 'ctrl+backspace deletes a word' ($tb.Text -eq 'my big  ') "'$($tb.Text)'"
+[void](Key 'Back'); Check 'ctrl+backspace skips spaces then word' ($tb.Text -eq 'my ') "'$($tb.Text)'"
+$tb.SelectionStart = 0; [void](Key 'Delete'); Check 'ctrl+delete deletes next word' ($tb.Text -eq '') "'$($tb.Text)'"
+$pn.Dispose()
 foreach ($x in $v + $v0) { $x.Dispose() }; $rw.Dispose(); $rs.Dispose(); $noisy.Dispose()
 Remove-Item $D -Recurse -Force
 if ($fail) { Write-Host "$fail FAILED" -ForegroundColor Red; exit 1 } else { Write-Host 'ALL PASSED' }
