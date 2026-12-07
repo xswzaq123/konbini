@@ -65,6 +65,7 @@ namespace Konbini
             { typeof(ExtractTextTool),       new[] { "5", "Copy out the text in them", "Get text" } },
             { typeof(ThumbnailHelperTool),   new[] { "6", "Check one as a YouTube thumbnail", "" } },
             { typeof(ColourPickerTool),      new[] { "7", "Pick colours and palettes from it", "" } },
+            { typeof(IconMakerTool),         new[] { "8", "Turn it into an app icon or favicon", "" } },
             { typeof(VideoCompressorTool),   new[] { "0", "Make them smaller to share", "" } },
             { typeof(VideoTrimmerTool),      new[] { "1", "Cut off the start or end", "" } },
             { typeof(VideoToGifTool),        new[] { "2", "Make a looping GIF from a moment", "" } },
@@ -129,7 +130,7 @@ namespace Konbini
                 if (ImageUtil.IsImage(f))
                 {
                     a.Images++; any = true;
-                    foreach (var t in new[] { typeof(ImageCompressorTool), typeof(ImageResizerTool), typeof(ImageUpscalerTool), typeof(BackgroundRemoverTool), typeof(ImageToPdfTool), typeof(ExtractTextTool), typeof(ThumbnailHelperTool), typeof(ColourPickerTool) })
+                    foreach (var t in new[] { typeof(ImageCompressorTool), typeof(ImageResizerTool), typeof(ImageUpscalerTool), typeof(BackgroundRemoverTool), typeof(ImageToPdfTool), typeof(ExtractTextTool), typeof(ThumbnailHelperTool), typeof(ColourPickerTool), typeof(IconMakerTool) })
                     { var s = get(t); if (s != null) s.Files.Add(f); }
                 }
                 // Video Compressor accepts what FileDetector calls video (its own Accept rule).

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Audio Cleanup, Merge PDF, Compress PDF, Image to PDF, Extract Text, Thumbnail Helper and Colour Picker. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
+Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Audio Cleanup, Merge PDF, Compress PDF, Image to PDF, Extract Text, Thumbnail Helper, Colour Picker and Icon Maker. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
 
 ## Commands
 
@@ -112,6 +112,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Page:** values are clicked to copy; a strip colour is clicked to copy and double-clicked to use. `Swatch`/`PaletteStrip` paint their own colours, because `Theme.Apply` resets `BackColor`. The colour card sets its height from its body (as an AutoSize card it measured too tall), and the image card keeps at least 220 px, with the left column scrolling below that.
 - **Recent colours** go to `recent-colours.txt` in the data folder; `ColourPickerView.RootOverride` is the test switch.
 - **Tests:** `tests\colourpicker.ps1`.
+
+**Icon Maker** (`src\Icons\IconMaker.cs`, `src\Tools\IconMaker.cs`):
+- **Master first:** `MakeMaster` builds one 1024 px image: trim empty edges (`Content`: transparent, or flat corner colour), fit or fill, padding, optional background, then an antialiased alpha mask for Rounded/Circle (GDI+ clipping isn't antialiased). Letters mode draws 1–3 letters as a path at 62% of the box.
+- **Sizes** come from `Scale`: halving steps through premultiplied ARGB (no dark fringes on transparent edges), plus a light unsharp mask at 48 px and below.
+- **Output** (`WriteAll`) only goes into a new folder (`"<name> icons"`, then `" (2)"`…); it throws if the folder exists.
+  - `app.ico`: 16–256 px, PNG-compressed entries, written by hand.
+  - The favicon set: `favicon.ico` (16/32/48), 16/32 PNGs, an opaque 180 px apple-touch-icon, the 192/512 android icons, `site.webmanifest` and `favicon-snippet.html`.
+  - Optional PNGs from 16 to 1024 px.
+- **Preview** (`IconPreview`) draws each size at real pixels on light and dark, in browser tabs and on a taskbar; sizes are never drawn scaled. It warns when the picture is under 256 px.
+- **Layout:** the cards are sized from their bodies (`FitCard`), the same AutoSize fix as Colour Picker.
+- **Tests:** `tests\iconmaker.ps1`.
 
 **AI upscaler model:** `models\realesr-general-x4v3.onnx` is Real-ESRGAN (BSD-3), embedded into the exe by `build.ps1` and run through the in-box Windows ML (`Windows.AI.winmd`). It was generated once by `tools\export-model.py` in a throwaway Python virtual environment. The ONNX input is fixed at 464×464 (a 384-pixel tile plus a 40-pixel margin, wider than the model's 34-pixel receptive field so there are no seams). `TILE` in the script must match `Tile`/`Margin` in `src\Upscale\AiUpscaler.cs`.
 
