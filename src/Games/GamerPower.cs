@@ -54,7 +54,7 @@ namespace Konbini.Games
         public static readonly string[][] Stores =
         {
             new[] { "Steam", "Steam", "STEAM", "#1A9FFF" },
-            new[] { "Epic Games Store", "Epic Games Store", "EPIC", "#0078F2" },
+            new[] { "Epic Games Store", "Epic Games Store", "EPIC", "#A855F7" },
             new[] { "GOG", "GOG", "GOG", "#86328A" },
             new[] { "Ubisoft", "Ubisoft", "UBISOFT", "#0070FF" },
             new[] { "EA app", "EA Games|Origin", "EA", "#FF4747" },
