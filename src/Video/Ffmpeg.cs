@@ -86,7 +86,19 @@ namespace Konbini.Video
         // Runs ffmpeg. progress gets 0..100 based on out_time vs duration. Throws OperationCanceledException on cancel.
         public static void Run(IList<string> args, double duration, Action<int> progress, Func<bool> cancelled)
         {
-            var sbArgs = new StringBuilder("-hide_banner -nostdin -nostats -loglevel error -progress pipe:1");
+            Exec(args, duration, progress, cancelled, "error");
+        }
+
+        /// <summary>Like Run, but logs at "info" and returns the end of ffmpeg's log (for filters that print results,
+        /// such as loudnorm's measurements).</summary>
+        public static string RunCapture(IList<string> args, double duration, Action<int> progress, Func<bool> cancelled)
+        {
+            return Exec(args, duration, progress, cancelled, "info");
+        }
+
+        private static string Exec(IList<string> args, double duration, Action<int> progress, Func<bool> cancelled, string logLevel)
+        {
+            var sbArgs = new StringBuilder("-hide_banner -nostdin -nostats -loglevel " + logLevel + " -progress pipe:1");
             foreach (var a in args) sbArgs.Append(' ').Append(Quote(a));
             using (Konbini.Deps.DepManager.Acquire(Dep))   // verified, and locked against replacement while it runs
             {
@@ -133,6 +145,7 @@ namespace Konbini.Video
                 }
                 finally { lock (running) running.Remove(p); }
                 if (p.ExitCode != 0) throw new InvalidOperationException(Friendly(err.ToString()));
+                lock (err) return err.ToString();
             }
             }
         }

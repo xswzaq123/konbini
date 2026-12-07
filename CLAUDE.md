@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Merge PDF, Compress PDF, Image to PDF and Extract Text. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
+Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Audio Cleanup, Merge PDF, Compress PDF, Image to PDF and Extract Text. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
 
 ## Commands
 
@@ -50,6 +50,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Output limits:** `FitScale` keeps output within 4K in either orientation, and odd sizes are cropped to even for `yuv420p`.
 - **Speed:** measured on an RTX 3050, about 200 ms per 384 px tile: 480p→2× ≈ 0.85 fps, 720p→2× ≈ 0.6 fps. "Preview a frame…" measures `MsPerTile` for time estimates and warns past 30 min.
 - **Tests:** `tests\videoupscale.ps1` (`-MTA`, `-cpu` optional). In test scripts, a progress callback passed from PowerShell must only be invoked on the calling thread: AI mode does that, but Fast mode reports from ffmpeg's output thread, so pass `$null` there.
+
+**Audio Cleanup** (`src\Video\AudioCleanup.cs`, `src\Tools\AudioCleanup.cs`):
+- **Filter chain** (`AudioCleanup.Chain`): high-pass 80 Hz (rumble), `bandreject` at 50/60 Hz and 3 harmonics (hum), `adeclick` (slow, voice preset only), `afftdn` with `tn=1` (noise floor tracked automatically, no noise sample), and a voice polish of `acompressor`, `deesser` and a presence EQ.
+- **Two-pass loudness:** pass 1 runs the chain plus `loudnorm` in measure mode through `Ffmpeg.RunCapture` (logs at info and returns the log tail with loudnorm's JSON). Pass 2 applies the measured values with `linear=true`. Targets: −14 (YouTube), −16 (podcast), −23 (broadcast), true peak −1.5. Near-silent input (below −70 LUFS) keeps its level.
+- **Output:** video is `-c:v copy` (bit-identical), and the sound is AAC 192k. MP4/MOV/M4V/MKV are kept; other video containers become MKV. Audio keeps WAV/FLAC/MP3/M4A; anything else becomes M4A.
+- **Preview:** `PreviewPcm` decodes 10 s (with 1 s of filter warm-up cut off) and plays it through `WaveOut`. Before/After/Stop; the newest request wins.
+- **Speed** for a 10-minute file: music 7 s, video 9 s, voice 34 s (adeclick).
+- **Tests:** `tests\audiocleanup.ps1`; `-speed` adds the timing.
 
 **Merge PDF** (`src\Convert\PdfMerge.cs`, `src\Tools\MergePdf.cs`):
 - **Pages are copied, not re-rendered.** `PdfReader` reads xref tables, xref streams (Flate plus PNG predictors), object streams and `/XRefStm` hybrids. If the xref is damaged it rebuilds the object table by scanning for `N G obj`. Encrypted files are refused with a message.

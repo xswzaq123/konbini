@@ -34,6 +34,7 @@ namespace Konbini
                 new VideoToGifTool(),
                 new VerticalReframeTool(),
                 new VideoUpscalerTool(),
+                new AudioCleanupTool(),
                 new MergePdfTool(),
                 new CompressPdfTool(),
                 new ImageToPdfTool(),

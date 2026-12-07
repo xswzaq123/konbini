@@ -61,6 +61,9 @@ namespace Konbini
             nav = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None,
                 DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 34, IntegralHeight = false };
             nav.DrawItem += DrawNavItem;
+            // With many tools the list scrolls; give its scrollbar the dark style in dark mode (it follows recolouring).
+            nav.BackColorChanged += delegate { Theme.NativeTheme(nav, Theme.IsDark ? "DarkMode_Explorer" : null); };
+            Theme.NativeTheme(nav, Theme.IsDark ? "DarkMode_Explorer" : null);
             nav.SelectedIndexChanged += delegate
             {
                 if (reverting) return;

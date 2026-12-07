@@ -68,6 +68,7 @@ namespace Konbini
             { typeof(VideoToGifTool),        new[] { "2", "Make a looping GIF from a moment", "" } },
             { typeof(VerticalReframeTool),   new[] { "3", "Make them vertical for Shorts and Reels", "" } },
             { typeof(VideoUpscalerTool),     new[] { "4", "Enlarge low-resolution clips with AI", "" } },
+            { typeof(AudioCleanupTool),      new[] { "5", "Fix the sound: level, noise and hum", "Clean up" } },
             { typeof(MergePdfTool),          new[] { "0", "Combine them into one PDF", "" } },
             { typeof(CompressPdfTool),       new[] { "1", "Make them smaller to share", "Compress" } },
             { typeof(FileConverterTool),     new[] { "9", "Change their format", "" } },
@@ -133,8 +134,14 @@ namespace Konbini
                 else if (kind != null && kind.Category == Category.Video)
                 {
                     a.Videos++; any = true;
-                    foreach (var t in new[] { typeof(VideoCompressorTool), typeof(VideoTrimmerTool), typeof(VideoToGifTool), typeof(VerticalReframeTool), typeof(VideoUpscalerTool) })
+                    foreach (var t in new[] { typeof(VideoCompressorTool), typeof(VideoTrimmerTool), typeof(VideoToGifTool), typeof(VerticalReframeTool), typeof(VideoUpscalerTool), typeof(AudioCleanupTool) })
                     { var s = get(t); if (s != null) s.Files.Add(f); }
+                }
+                // Audio Cleanup accepts what FileDetector calls audio (videos are added above).
+                else if (kind != null && kind.Category == Category.Audio)
+                {
+                    any = true; a.Others++;
+                    var s = get(typeof(AudioCleanupTool)); if (s != null) s.Files.Add(f);
                 }
                 // The PDF tools accept what FileDetector calls a PDF. Merge PDF is only offered for two or more (below).
                 if (kind != null && kind.Category == Category.Pdf)
