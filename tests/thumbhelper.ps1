@@ -98,6 +98,33 @@ $sup = Key 'Back'; Check 'ctrl+backspace deletes punctuation run' ($tb.Text -eq 
 [void](Key 'Back'); Check 'ctrl+backspace skips spaces then word' ($tb.Text -eq 'my ') "'$($tb.Text)'"
 $tb.SelectionStart = 0; [void](Key 'Delete'); Check 'ctrl+delete deletes next word' ($tb.Text -eq '') "'$($tb.Text)'"
 $pn.Dispose()
+# ---- no input, drop-down or button is cut off by its row, at several widths ----
+$form = New-Object Windows.Forms.Form; $form.Width = 1280; $form.Height = 820; $form.StartPosition = 'Manual'; $form.Location = New-Object Drawing.Point -3000, 0
+$view = [Activator]::CreateInstance($TV); $view.Dock = 'Fill'; $form.Controls.Add($view); $form.Show()
+function PumpUi($n) { for ($i = 0; $i -lt $n; $i++) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -m 20 } }
+function Clipped($c) {
+  $out = @()
+  foreach ($k in $c.Controls) {
+    if ($k.Visible -and ($k -is [Windows.Forms.TextBox] -or $k -is [Windows.Forms.ComboBox] -or $k -is [Windows.Forms.Button] -or $k.GetType().Name -eq 'FramedInput')) {
+      if ($k.Bottom + $k.Margin.Bottom -gt $c.ClientSize.Height -or $k.Top -lt 0 -or $k.Right -gt $c.ClientSize.Width) { $out += "$($k.GetType().Name) '$($k.Text)' $($k.Bounds) in $($c.ClientSize)" }
+    }
+    if ($k.Visible -and $k.GetType().Name -ne 'FramedInput') { $out += Clipped $k }
+  }
+  $out
+}
+foreach ($w in 1600, 1280, 1000, 860) {
+  $form.Width = $w; PumpUi 8
+  $cl = @(Clipped $view); Check "nothing clipped, empty, width $w" ($cl.Count -eq 0) ($cl -join '; ')
+}
+$NPI = [Reflection.BindingFlags]'NonPublic,Instance'
+$view.Open([string]$strong); for ($i = 0; $i -lt 400 -and -not $TV.GetField('report', $NPI).GetValue($view); $i++) { PumpUi 1 }; PumpUi 20
+Check 'view loads the image' ($null -ne $TV.GetField('report', $NPI).GetValue($view)) ''
+$TV.GetField('viewMode', $NPI).GetValue($view).SelectedIndex = 3; PumpUi 10
+foreach ($w in 1280, 900) {
+  $form.Width = $w; PumpUi 8
+  $cl = @(Clipped $view); Check "nothing clipped, feed view, width $w" ($cl.Count -eq 0) ($cl -join '; ')
+}
+$form.Close(); $form.Dispose()
 foreach ($x in $v + $v0) { $x.Dispose() }; $rw.Dispose(); $rs.Dispose(); $noisy.Dispose()
 Remove-Item $D -Recurse -Force
 if ($fail) { Write-Host "$fail FAILED" -ForegroundColor Red; exit 1 } else { Write-Host 'ALL PASSED' }

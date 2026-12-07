@@ -197,7 +197,7 @@ namespace Konbini
             rowOrders.Add(viewMode.Parent.Controls.Cast<Control>().ToArray());
             rowOrders.Add(titleBox.Parent.Parent.Controls.Cast<Control>().ToArray());
             inlineButtons = new Button[] { makeBtn, iconBtn, shuffleBtn, exportFeedBtn, addLinksBtn, addImagesBtn, clearPicksBtn };
-            inputs = new Control[] { textBox, titleBox, channelBox, viewMode, feedPick, feedSource };
+            inputs = new Control[] { textBox, titleBox, channelBox, feedPick, feedSource }; // not viewMode: it keeps its natural height
             FitHeights();
             HandleCreated += delegate { FitHeights(); };
             foreach (var cb in new[] { viewMode, feedPick, feedSource }) cb.SizeChanged += delegate { RelayoutBars(); };
@@ -324,9 +324,11 @@ namespace Konbini
             }
             textBox.Parent.Margin = new Padding(0, 3, 6, 3);
             // Labels beside them: vertically centred on the row.
-            foreach (Control row in new Control[] { titleBox.Parent.Parent, viewMode.Parent })
-                foreach (Control c in row.Controls)
-                    if (c is Label || c is CheckBox) c.Margin = new Padding(c.Margin.Left, 3 + (h - c.PreferredSize.Height) / 2, c.Margin.Right, 0);
+            foreach (Control c in titleBox.Parent.Parent.Controls)
+                if (c is Label || c is CheckBox) c.Margin = new Padding(c.Margin.Left, 3 + (h - c.PreferredSize.Height) / 2, c.Margin.Right, 0);
+            viewMode.Margin = new Padding(viewMode.Margin.Left, 3, viewMode.Margin.Right, 3);
+            foreach (Control c in viewMode.Parent.Controls)
+                if (c is Label || c is CheckBox) c.Margin = new Padding(c.Margin.Left, 3 + Math.Max(0, viewMode.Height - c.PreferredSize.Height) / 2, c.Margin.Right, 0);
             FixOrder();
             RelayoutBars();
         }
@@ -338,6 +340,10 @@ namespace Konbini
             foreach (var bar in new[] { viewMode.Parent, titleBox.Parent == null ? null : titleBox.Parent.Parent })
             {
                 if (bar == null) continue;
+                // Never shorter than the tallest visible control plus its margins, so nothing in the row is cut off.
+                int need = 0;
+                foreach (Control c in bar.Controls) if (c.Visible) need = Math.Max(need, c.Height + c.Margin.Vertical);
+                bar.MinimumSize = new Size(0, need);
                 bar.PerformLayout();
                 if (bar.Parent != null) bar.Parent.PerformLayout();
             }
