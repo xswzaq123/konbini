@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -36,6 +36,7 @@ namespace Konbini
                 new VideoUpscalerTool(),
                 new AudioCleanupTool(),
                 new ThumbnailHelperTool(),
+                new ColourPickerTool(),
                 new MergePdfTool(),
                 new CompressPdfTool(),
                 new ImageToPdfTool(),

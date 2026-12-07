@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -64,6 +64,7 @@ namespace Konbini
             { typeof(ImageToPdfTool),        new[] { "4", "Put them in a PDF, one per page", "" } },
             { typeof(ExtractTextTool),       new[] { "5", "Copy out the text in them", "Get text" } },
             { typeof(ThumbnailHelperTool),   new[] { "6", "Check one as a YouTube thumbnail", "" } },
+            { typeof(ColourPickerTool),      new[] { "7", "Pick colours and palettes from it", "" } },
             { typeof(VideoCompressorTool),   new[] { "0", "Make them smaller to share", "" } },
             { typeof(VideoTrimmerTool),      new[] { "1", "Cut off the start or end", "" } },
             { typeof(VideoToGifTool),        new[] { "2", "Make a looping GIF from a moment", "" } },
@@ -128,7 +129,7 @@ namespace Konbini
                 if (ImageUtil.IsImage(f))
                 {
                     a.Images++; any = true;
-                    foreach (var t in new[] { typeof(ImageCompressorTool), typeof(ImageResizerTool), typeof(ImageUpscalerTool), typeof(BackgroundRemoverTool), typeof(ImageToPdfTool), typeof(ExtractTextTool), typeof(ThumbnailHelperTool) })
+                    foreach (var t in new[] { typeof(ImageCompressorTool), typeof(ImageResizerTool), typeof(ImageUpscalerTool), typeof(BackgroundRemoverTool), typeof(ImageToPdfTool), typeof(ExtractTextTool), typeof(ThumbnailHelperTool), typeof(ColourPickerTool) })
                     { var s = get(t); if (s != null) s.Files.Add(f); }
                 }
                 // Video Compressor accepts what FileDetector calls video (its own Accept rule).
