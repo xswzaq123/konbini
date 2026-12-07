@@ -43,6 +43,7 @@ namespace Konbini
                 new ColourPickerTool(),
                 new IconMakerTool(),
                 new QrMakerTool(),
+                new FreeGamesTool(),
                 new MergePdfTool(),
                 new CompressPdfTool(),
                 new ImageToPdfTool(),

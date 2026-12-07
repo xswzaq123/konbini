@@ -182,6 +182,7 @@ namespace Konbini
                 case "AUDIO": return Color.FromArgb(245, 165, 36);   // amber
                 case "FILES": return Color.FromArgb(148, 163, 184);  // slate
                 case "IMAGES": return Color.FromArgb(52, 211, 153);  // green
+                case "OTHER": return Color.FromArgb(56, 189, 248);   // sky
                 case "PDF": return Color.FromArgb(248, 113, 113);    // red
                 case "VIDEO": return Color.FromArgb(167, 139, 250);  // violet
                 default: return Theme.Accent;
@@ -616,10 +617,10 @@ namespace Konbini
                 foreach (var t in g.OrderBy(t => t.Name))
                 {
                     string name = t.Name;
-                    var cb = new CheckBox { Text = name, AutoSize = true, Checked = !Settings.DisabledTools.Contains(name), Margin = new Padding(0, 1, 0, 1), Name = "tool:" + name };
+                    var cb = new CheckBox { Text = name, AutoSize = true, Checked = Settings.IsEnabled(name), Margin = new Padding(0, 1, 0, 1), Name = "tool:" + name };
                     cb.CheckedChanged += delegate
                     {
-                        if (cb.Checked) Settings.DisabledTools.Remove(name); else Settings.DisabledTools.Add(name);
+                        Settings.SetEnabled(name, cb.Checked);
                         Settings.Save();
                     };
                     group.Controls.Add(cb);

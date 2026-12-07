@@ -1,0 +1,193 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+using Konbini.Conversion;
+
+namespace Konbini.Games
+{
+    /// <summary>One free game (or DLC/loot) giveaway from the GamerPower feed.</summary>
+    public class Giveaway
+    {
+        public int Id;
+        public string Title = "", Worth = "", Type = "", Platforms = "", Description = "", Instructions = "", ThumbUrl = "", OpenUrl = "", PageUrl = "";
+        public DateTime? Ends;       // as the feed gives it; null = no end date
+        public DateTime Published;
+        public int Users;
+
+        /// <summary>The worth as a number for sorting, 0 when it's "N/A".</summary>
+        public double WorthValue
+        {
+            get { double d; return double.TryParse((Worth ?? "").Replace("$", "").Replace(",", ""), NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? d : 0; }
+        }
+
+        /// <summary>The store part of the title, e.g. "Zi (Epic Games) Giveaway" -> "Zi".</summary>
+        public string Name
+        {
+            get
+            {
+                var t = Title ?? "";
+                if (t.EndsWith(" Giveaway", StringComparison.OrdinalIgnoreCase)) t = t.Substring(0, t.Length - 9);
+                int p = t.LastIndexOf(" (", StringComparison.Ordinal);
+                if (p > 0 && t.EndsWith(")")) t = t.Substring(0, p);
+                return t.Trim();
+            }
+        }
+    }
+
+    /// <summary>Reads https://www.gamerpower.com/api/giveaways. Approved exception to the download rules: only on the user's
+    /// click (opening the page or Refresh), only from www.gamerpower.com over HTTPS, size-limited; cover images come from the
+    /// same host and must decode as images. Store links are opened in the user's browser, never fetched here.</summary>
+    public static class GamerPower
+    {
+        public const string Host = "www.gamerpower.com";
+        public const string FeedUrl = "https://www.gamerpower.com/api/giveaways";
+        const int MaxFeed = 4 * 1024 * 1024, MaxImage = 2 * 1024 * 1024;
+
+        /// <summary>Stores and platforms for the filter: label shown, then the text to look for in the feed's "platforms".</summary>
+        public static readonly string[][] Stores =
+        {
+            new[] { "All stores", "" },
+            new[] { "Steam", "Steam" },
+            new[] { "Epic Games Store", "Epic Games Store" },
+            new[] { "GOG", "GOG" },
+            new[] { "Ubisoft", "Ubisoft" },
+            new[] { "EA app", "EA Games|Origin" },
+            new[] { "Battle.net", "Battle.net" },
+            new[] { "itch.io", "Itch.io" },
+            new[] { "DRM-free", "DRM-Free" },
+            new[] { "PlayStation", "PlayStation" },
+            new[] { "Xbox", "Xbox" },
+            new[] { "Nintendo Switch", "Switch" },
+            new[] { "Android", "Android" },
+            new[] { "iPhone and iPad", "iOS" },
+            new[] { "VR", "VR" },
+        };
+
+        /// <summary>Test switch: feed JSON to use instead of downloading.</summary>
+        public static string FeedOverride;
+
+        public static List<Giveaway> Fetch()
+        {
+            string json = FeedOverride;
+            if (json == null)
+            {
+                try { json = Encoding.UTF8.GetString(Get(FeedUrl, MaxFeed)); }
+                catch (WebException ex)
+                {
+                    var r = ex.Response as HttpWebResponse;
+                    if (r != null && (int)r.StatusCode == 429) throw new IOException("GamerPower is getting too many requests right now. Try again in a minute.", ex);
+                    if (ex.Status == WebExceptionStatus.NameResolutionFailure || ex.Status == WebExceptionStatus.ConnectFailure || ex.Status == WebExceptionStatus.Timeout)
+                        throw new IOException("Couldn't reach GamerPower. Check your internet connection.", ex);
+                    throw new IOException("Couldn't get the list of free games: " + ex.Message, ex);
+                }
+            }
+            return Parse(json);
+        }
+
+        public static List<Giveaway> Parse(string json)
+        {
+            object root;
+            try { root = Json.Parse(json); }
+            catch (Exception ex) { throw new InvalidDataException("GamerPower sent something unexpected. Try again later.", ex); }
+            var list = new List<Giveaway>();
+            var arr = root as ArrayList;
+            if (arr == null) return list;   // the API answers {"status":0,...} when nothing matches
+            foreach (var o in arr)
+            {
+                var d = o as IDictionary<string, object>;
+                if (d == null) continue;
+                if (!string.Equals(S(d, "status"), "Active", StringComparison.OrdinalIgnoreCase)) continue;
+                var g = new Giveaway
+                {
+                    Title = S(d, "title"), Worth = S(d, "worth"), Type = S(d, "type"), Platforms = S(d, "platforms"),
+                    Description = S(d, "description"), Instructions = S(d, "instructions"),
+                    ThumbUrl = SafeUrl(S(d, "thumbnail")), OpenUrl = SafeUrl(S(d, "open_giveaway_url")), PageUrl = SafeUrl(S(d, "gamerpower_url")),
+                    Ends = Date(S(d, "end_date")),
+                };
+                g.Published = Date(S(d, "published_date")) ?? DateTime.MinValue;
+                int n; if (int.TryParse(S(d, "id"), out n)) g.Id = n;
+                if (int.TryParse(S(d, "users"), out n)) g.Users = n;
+                if (g.Title.Length == 0 || (g.OpenUrl.Length == 0 && g.PageUrl.Length == 0)) continue;
+                list.Add(g);
+            }
+            return list;
+        }
+
+        /// <summary>True when the giveaway is for that store (label from <see cref="Stores"/>).</summary>
+        public static bool OnStore(Giveaway g, string match)
+        {
+            if (string.IsNullOrEmpty(match)) return true;
+            foreach (var m in match.Split('|'))
+                foreach (var p in (g.Platforms ?? "").Split(','))
+                {
+                    var t = p.Trim();
+                    if (m == "Switch" ? t.IndexOf("Switch", StringComparison.OrdinalIgnoreCase) >= 0
+                        : m == "VR" ? t.Equals("VR", StringComparison.OrdinalIgnoreCase)
+                        : t.StartsWith(m, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+            return false;
+        }
+
+        public static bool IsGame(Giveaway g) { return !string.Equals(g.Type, "DLC", StringComparison.OrdinalIgnoreCase); }
+
+        /// <summary>Only https links on GamerPower's own host are kept; everything else becomes "".</summary>
+        public static string SafeUrl(string u)
+        {
+            Uri uri;
+            if (string.IsNullOrEmpty(u) || !Uri.TryCreate(u, UriKind.Absolute, out uri)) return "";
+            if (uri.Scheme != Uri.UriSchemeHttps || !string.Equals(uri.Host, Host, StringComparison.OrdinalIgnoreCase)) return "";
+            return uri.AbsoluteUri;
+        }
+
+        /// <summary>Downloads a cover image (same host, size-limited, must decode). Null on any failure.</summary>
+        public static Bitmap FetchImage(string url)
+        {
+            if (SafeUrl(url).Length == 0) return null;
+            try
+            {
+                var data = Get(url, MaxImage);
+                using (var ms = new MemoryStream(data))
+                using (var img = Image.FromStream(ms)) return new Bitmap(img);
+            }
+            catch (Exception) { return null; }
+        }
+
+        static byte[] Get(string url, int max)
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            var req = (HttpWebRequest)WebRequest.Create(url);
+            req.Timeout = 15000; req.ReadWriteTimeout = 15000; req.UserAgent = "Konbini";
+            req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            using (var resp = (HttpWebResponse)req.GetResponse())
+            {
+                if (resp.ResponseUri.Scheme != Uri.UriSchemeHttps || !string.Equals(resp.ResponseUri.Host, Host, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("The request was redirected somewhere unexpected, so it was stopped.");
+                using (var s = resp.GetResponseStream())
+                using (var ms = new MemoryStream())
+                {
+                    var buf = new byte[65536]; int n;
+                    while ((n = s.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        ms.Write(buf, 0, n);
+                        if (ms.Length > max) throw new IOException("The download was unexpectedly large, so it was stopped.");
+                    }
+                    return ms.ToArray();
+                }
+            }
+        }
+
+        static string S(IDictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture).Trim() : ""; }
+
+        static DateTime? Date(string s)
+        {
+            DateTime d;
+            return DateTime.TryParseExact(s, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out d) ? d : (DateTime?)null;
+        }
+    }
+}
