@@ -28,6 +28,7 @@ namespace Konbini
         private readonly Button storeBtn;
         private readonly Button paidTab, freeTab;
         private bool paidOnly = true;
+        private readonly CheckBox showEnded;
         private readonly ContextMenuStrip storeMenu;
         private readonly Button refresh;
         private readonly Label status;
@@ -72,7 +73,10 @@ namespace Konbini
             bar.Controls.Add(Lbl("Stores:")); bar.Controls.Add(storeBtn);
             bar.Controls.Add(Lbl("Show:")); bar.Controls.Add(show);
             bar.Controls.Add(Lbl("Sort:")); bar.Controls.Add(sort);
+            showEnded = new CheckBox { Text = "Show ended", AutoSize = true, Checked = true, Margin = new Padding(10, 8, 0, 0) };
+            showEnded.CheckedChanged += delegate { Fill(); };
             bar.Controls.Add(refresh);
+            bar.Controls.Add(showEnded);
             root.Controls.Add(bar, 0, 1);
 
             status = Theme.MutedLabel(""); status.UseMnemonic = false; status.Dock = DockStyle.Fill; status.Margin = new Padding(2, 0, 0, 8);
@@ -167,7 +171,7 @@ namespace Konbini
             ThreadPool.QueueUserWorkItem(delegate
             {
                 List<Giveaway> list = null; string err = null;
-                try { list = GamerPower.Fetch(); }
+                try { list = GamerPower.WithHistory(GamerPower.Fetch(), DateTime.Now); }
                 catch (Exception ex) { err = ex.Message; }
                 OnUi(delegate
                 {
@@ -198,13 +202,18 @@ namespace Konbini
             if (show.SelectedIndex == 0) q = q.Where(GamerPower.IsGame);
             else if (show.SelectedIndex == 1) q = q.Where(g => !GamerPower.IsGame(g));
             var inStores = q.ToList();
-            int paidCount = inStores.Count(GamerPower.WasPaid), freeCount = inStores.Count - paidCount;
+            var liveOnly = inStores.Where(g => !g.Ended).ToList();
+            int paidCount = liveOnly.Count(GamerPower.WasPaid), freeCount = liveOnly.Count - paidCount;
+            if (!showEnded.Checked) inStores = liveOnly;
             paidTab.Text = "Free to keep (was paid)  " + paidCount; freeTab.Text = "Free releases  " + freeCount;
             q = inStores.Where(g => GamerPower.WasPaid(g) == paidOnly);
             if (sort.SelectedIndex == 0) q = q.OrderBy(g => g.Ends.HasValue ? 0 : 1).ThenBy(g => g.Ends ?? DateTime.MaxValue).ThenByDescending(g => g.Published);
             else if (sort.SelectedIndex == 1) q = q.OrderByDescending(g => g.Published);
             else q = q.OrderByDescending(g => g.WorthValue).ThenBy(g => g.Ends ?? DateTime.MaxValue);
-            Shown = q.ToList();
+            // live first in the chosen order, then finished ones, most recently ended first
+            var sorted = q.ToList();
+            Shown = sorted.Where(g => !g.Ended).Concat(sorted.Where(g => g.Ended).OrderByDescending(g => g.EndedAt)).ToList();
+            var live = Shown.Where(g => !g.Ended).ToList(); int endedCount = Shown.Count - live.Count;
 
             grid.SuspendLayout();
             foreach (Control c in grid.Controls.Cast<Control>().ToList()) { tip.SetToolTip(c, null); c.Dispose(); }
@@ -220,9 +229,9 @@ namespace Konbini
             }
             grid.ResumeLayout();
             SizeTiles();
-            double worth = Shown.Where(GamerPower.IsGame).Sum(g => g.WorthValue);
+            double worth = live.Where(GamerPower.IsGame).Sum(g => g.WorthValue);
             status.Text = Shown.Count == 0 ? (all.Count == 0 ? "No giveaways right now." : (paidOnly ? "No paid games are free on the picked stores right now." : "No free releases on the picked stores right now.") + (Settings.FreeGameStores.Count > 0 ? " Try All stores." : ""))
-                : Shown.Count + (Shown.Count == 1 ? " giveaway" : " giveaways") + (worth >= 1 ? " · about $" + Math.Round(worth).ToString("N0") + " of games" : "")
+                : live.Count + (live.Count == 1 ? " giveaway" : " giveaways") + (endedCount > 0 ? " (+" + endedCount + " ended)" : "") + (worth >= 1 ? " · about $" + Math.Round(worth).ToString("N0") + " of games" : "")
                   + " · click one to open it in your browser and claim it on the store. Listings from GamerPower.";
             LoadCovers();
         }
@@ -389,13 +398,15 @@ namespace Konbini
                 g.SetClip(path);
                 if (Cover != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(Cover, coverRect); }
                 else using (var b = new SolidBrush(Theme.Input)) g.FillRectangle(b, coverRect);
+                if (Game.Ended) using (var b = new SolidBrush(Color.FromArgb(150, 0, 0, 0))) g.FillRectangle(b, coverRect);
                 g.Restore(state);
                 using (var p = new Pen(hover ? Theme.Accent : Theme.Border)) g.DrawPath(p, path);
                 DrawBadges(g, GamerPower.StoresOf(Game));
+                if (Game.Ended) DrawEnded(g);
 
                 int x = 12, y = ch + 10, w = Width - 24;
                 int lb = Line(Theme.Bold), ln = Line(Theme.Body);
-                TextRenderer.DrawText(g, Game.Name, Theme.Bold, new Rectangle(x, y, w, lb * 2), Theme.Text,
+                TextRenderer.DrawText(g, Game.Name, Theme.Bold, new Rectangle(x, y, w, lb * 2), Game.Ended ? Theme.Muted : Theme.Text,
                     TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl);
                 y += lb * 2 + 4;
                 string where = Game.Platforms.Replace("PC, ", "");
@@ -405,14 +416,29 @@ namespace Konbini
                 y += ln;
                 string price = Game.WorthValue > 0 ? "Free · was " + Game.Worth : "Free";
                 var green = Theme.IsDark ? Color.FromArgb(52, 211, 153) : Color.FromArgb(4, 120, 87);
+                if (Game.Ended) { green = Theme.Muted; price = Game.WorthValue > 0 ? "Was free · " + Game.Worth : "Was free"; }
                 var pw = TextRenderer.MeasureText(g, price, Theme.Bold, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
                 TextRenderer.DrawText(g, price, Theme.Bold, new Point(x, y), green, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-                string end = EndText(Game.Ends, DateTime.Now);
-                bool soon = Game.Ends.HasValue && (Game.Ends.Value - DateTime.Now).TotalHours < 48;
+                string end = Game.Ended ? "Ended " + Game.EndedAt.Value.ToString("d MMM") : EndText(Game.Ends, DateTime.Now);
+                bool soon = !Game.Ended && Game.Ends.HasValue && (Game.Ends.Value - DateTime.Now).TotalHours < 48;
                 var ec = soon ? Color.FromArgb(251, 146, 60) : Theme.Muted;
                 TextRenderer.DrawText(g, end, Theme.Body, new Rectangle(x + pw + 8, y, Math.Max(0, w - pw - 8), ln), ec,
                     TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
             }
+        }
+
+        /// <summary>An "ENDED" pill in the cover's top-right corner.</summary>
+        void DrawEnded(Graphics g)
+        {
+            const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            int lh = Line(Theme.Small), tw = TextRenderer.MeasureText(g, "ENDED", Theme.Small, Size.Empty, f).Width;
+            var r = new Rectangle(Width - 8 - (tw + 14), 8, tw + 14, lh + 6);
+            using (var path = Round(r, r.Height / 2))
+            {
+                using (var b = new SolidBrush(Color.FromArgb(240, 220, 38, 38))) g.FillPath(b, path);
+                using (var p = new Pen(Color.FromArgb(90, 255, 255, 255))) g.DrawPath(p, path);
+            }
+            TextRenderer.DrawText(g, "ENDED", Theme.Small, new Point(r.X + 7, r.Y + 3), Color.White, f);
         }
 
         /// <summary>Store badges in the cover's top-left corner: the store's name on its brand colour, up to 3.</summary>
@@ -425,8 +451,10 @@ namespace Konbini
                 string text = GamerPower.Stores[i][2];
                 var c = ColorTranslator.FromHtml(GamerPower.Stores[i][3]);
                 int tw = TextRenderer.MeasureText(g, text, Theme.Small, Size.Empty, f).Width;
-                var r = new Rectangle(x, y, tw + 14, lh + 6);
-                if (r.Right > Width - 8) break;
+                var logo = GamerPower.Logo(i);
+                int lw = logo == null ? 0 : (int)Math.Round(logo.Width * (lh / (float)logo.Height)) + 5;   // official logo, if built in, before the name
+                var r = new Rectangle(x, y, tw + 14 + lw, lh + 6);
+                if (r.Right > Width - (Game.Ended ? 84 : 8)) break;   // leave room for ENDED
                 using (var path = Round(r, r.Height / 2))
                 {
                     using (var b = new SolidBrush(Color.FromArgb(235, c))) g.FillPath(b, path);
@@ -434,7 +462,8 @@ namespace Konbini
                 }
                 // light brand colours (Android green) get dark text
                 var fore = c.GetBrightness() > 0.6f && c.G > 180 ? Color.FromArgb(17, 24, 39) : Color.White;
-                TextRenderer.DrawText(g, text, Theme.Small, new Point(r.X + 7, r.Y + 3), fore, f);
+                if (logo != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(logo, new Rectangle(r.X + 7, r.Y + 3, lw - 5, lh)); }
+                TextRenderer.DrawText(g, text, Theme.Small, new Point(r.X + 7 + lw, r.Y + 3), fore, f);
                 x = r.Right + 6;
             }
         }

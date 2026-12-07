@@ -6,6 +6,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $asm = [Reflection.Assembly]::LoadFile((Resolve-Path "$PSScriptRoot\..\dist\Konbini.exe").Path)
 $GP = $asm.GetType('Konbini.Games.GamerPower'); $GT = $asm.GetType('Konbini.GameTile'); $ST = $asm.GetType('Konbini.Settings')
 $fail = 0
+$HD = Join-Path $env:TEMP ("konbini-fg-" + [guid]::NewGuid().ToString('N').Substring(0,8)); $GP.GetField('RootOverride').SetValue($null, $HD)
 function Check($name, $ok, $detail) { if ($ok) { Write-Host "PASS $name $detail" } else { Write-Host "FAIL $name $detail" -ForegroundColor Red; $script:fail++ } }
 
 $sample = @'
@@ -35,6 +36,18 @@ $err = $null; try { $GP.GetMethod('Parse').Invoke($null, @('<html>')) } catch { 
 $now = [datetime]'2026-12-08 12:00'; $et = $GT.GetMethod('EndText')
 Check 'end texts' ($et.Invoke($null, @([Nullable[datetime]]$null, $now)) -eq 'No end date' -and $et.Invoke($null, @([Nullable[datetime]]'2026-12-08 23:00', $now)) -eq 'Ends today' -and $et.Invoke($null, @([Nullable[datetime]]'2026-12-09 23:00', $now)) -eq 'Ends tomorrow' -and $et.Invoke($null, @([Nullable[datetime]]'2026-12-12 23:00', $now)) -eq 'Ends in 4 days' -and $et.Invoke($null, @([Nullable[datetime]]'2026-12-07 23:00', $now)) -eq 'Ending now') ''
 
+# History: a giveaway that leaves the feed stays, marked ended; one past its end date is ended too.
+$now = [datetime]'2026-12-10 12:00'; $wh = $GP.GetMethod('WithHistory')
+$r1 = $wh.Invoke($null, @($list, $now))
+Check 'first run: nothing ended' (@($r1 | ? { $_.Ended }).Count -eq 0) ''
+$fewer = $GP.GetMethod('Parse').Invoke($null, @($sample)); [void]$fewer.RemoveAll({ param($g) $g.Id -eq 4 })
+$r2 = $wh.Invoke($null, @($fewer, [datetime]'2026-12-15 12:00'))
+$cosy = $r2 | ? { $_.Id -eq 4 }; $zi2 = $r2 | ? { $_.Id -eq 1 }
+Check 'left the feed: kept, ended' ($cosy -ne $null -and $cosy.Ended) "$($r2.Count)"
+Check 'past its end date: ended' ($zi2.Ended -and $zi2.EndedAt -eq [datetime]'2026-12-14 23:59:00') ''
+$r3 = $wh.Invoke($null, @($fewer, [datetime]'2027-02-01'))
+Check 'ended over 30 days ago: dropped' (-not ($r3 | ? { $_.Id -eq 4 })) ''
+
 # Off by default; turning it on is remembered separately from the disabled list.
 $en = $ST.GetField('EnabledTools').GetValue($null); $saved = @($en)
 $en.Clear(); Check 'off by default' (-not $ST.GetMethod('IsEnabled', [Type[]]@([string])).Invoke($null, @('Free Games'))) ''
@@ -57,7 +70,7 @@ Check 'multi-select: Epic + GOG' ($v.Shown.Count -eq 2) "$($v.Shown.Count)"
 $v.PickStores([string[]]@($GP.GetField('Stores').GetValue($null) | % { $_[0] }))
 Check 'every store ticked = all stores' ($fgs.Count -eq 0 -and $v.Shown.Count -eq 3) ''
 $fgs.Clear(); foreach ($n in $savedStores) { [void]$fgs.Add($n) }
-$form.Close(); $GP.GetField('FeedOverride').SetValue($null, $null)
+$form.Close(); $GP.GetField('FeedOverride').SetValue($null, $null); Remove-Item -Recurse -Force $HD -ErrorAction SilentlyContinue
 
 if (-not $offline) {
   $live = $GP.GetMethod('Fetch').Invoke($null, $null)

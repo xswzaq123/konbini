@@ -19,6 +19,9 @@ namespace Konbini.Games
         public DateTime? Ends;       // as the feed gives it; null = no end date
         public DateTime Published;
         public int Users;
+        /// <summary>Set when the giveaway has finished: it left the feed or its end date passed. From local history.</summary>
+        public DateTime? EndedAt;
+        public bool Ended { get { return EndedAt.HasValue; } }
 
         /// <summary>The worth as a number for sorting, 0 when it's "N/A".</summary>
         public double WorthValue
@@ -68,6 +71,29 @@ namespace Konbini.Games
             new[] { "iPhone and iPad", "iOS", "IOS", "#0D96F6" },
             new[] { "VR", "VR", "VR", "#7C3AED" },
         };
+
+        static readonly Dictionary<int, Bitmap> logos = new Dictionary<int, Bitmap>();
+
+        /// <summary>File name key for a store's logo: the badge text, lower case, letters and digits only ("battlenet").</summary>
+        public static string LogoKey(int i) { return new string(Stores[i][2].ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray()); }
+
+        /// <summary>The store's official logo if one was built in (assets\stores\&lt;key&gt;.png), else null. Cached; don't dispose.</summary>
+        public static Bitmap Logo(int i)
+        {
+            lock (logos)
+            {
+                Bitmap b;
+                if (logos.TryGetValue(i, out b)) return b;
+                try
+                {
+                    using (var s = typeof(GamerPower).Assembly.GetManifestResourceStream("Konbini.store." + LogoKey(i) + ".png"))
+                        if (s != null) using (var img = Image.FromStream(s)) b = new Bitmap(img);
+                }
+                catch (Exception) { b = null; }
+                logos[i] = b;
+                return b;
+            }
+        }
 
         /// <summary>Indexes into <see cref="Stores"/> of every store this giveaway is on, in table order.</summary>
         public static List<int> StoresOf(Giveaway g)
@@ -200,6 +226,94 @@ namespace Konbini.Games
                 }
             }
         }
+
+        // ---- history: the feed only lists live giveaways, so finished ones are remembered locally ----
+
+        /// <summary>Test switch: the folder the history file goes in.</summary>
+        public static string RootOverride;
+        const int KeepDays = 30, MaxHistory = 400;
+
+        static string HistoryPath
+        {
+            get
+            {
+                string dir = RootOverride ?? Path.Combine(AppInfo.Portable ? AppInfo.PortableDataDir
+                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Konbini"), "free-games");
+                return Path.Combine(dir, "history.json");
+            }
+        }
+
+        /// <summary>Merges the live list with the saved history and saves it again. Returns live giveaways plus the ones that
+        /// ended in the last 30 days (EndedAt set): those that left the feed, and live ones whose end date has passed.</summary>
+        public static List<Giveaway> WithHistory(List<Giveaway> live, DateTime now)
+        {
+            var old = LoadHistory();
+            var liveIds = new HashSet<int>(live.Select(g => g.Id));
+            var result = new List<Giveaway>();
+            foreach (var g in live)
+            {
+                if (g.Ends.HasValue && g.Ends.Value < now)
+                {
+                    var prev = old.FirstOrDefault(o => o.Id == g.Id);
+                    g.EndedAt = prev != null && prev.EndedAt.HasValue ? prev.EndedAt : g.Ends;
+                }
+                result.Add(g);
+            }
+            foreach (var o in old)
+            {
+                if (liveIds.Contains(o.Id)) continue;
+                if (!o.EndedAt.HasValue) o.EndedAt = o.Ends.HasValue && o.Ends.Value < now ? o.Ends.Value : now;
+                if ((now - o.EndedAt.Value).TotalDays <= KeepDays) result.Add(o);
+            }
+            SaveHistory(result.OrderByDescending(g => g.EndedAt ?? DateTime.MaxValue).Take(MaxHistory).ToList());
+            return result;
+        }
+
+        static List<Giveaway> LoadHistory()
+        {
+            var list = new List<Giveaway>();
+            try
+            {
+                if (!File.Exists(HistoryPath)) return list;
+                var arr = Json.Parse(File.ReadAllText(HistoryPath, Encoding.UTF8)) as ArrayList;
+                if (arr == null) return list;
+                foreach (var o in arr)
+                {
+                    var d = o as IDictionary<string, object>; if (d == null) continue;
+                    var g = new Giveaway
+                    {
+                        Title = S(d, "title"), Worth = S(d, "worth"), Type = S(d, "type"), Platforms = S(d, "platforms"),
+                        Description = S(d, "description"), Instructions = S(d, "instructions"),
+                        ThumbUrl = SafeUrl(S(d, "thumb")), OpenUrl = SafeUrl(S(d, "open")), PageUrl = SafeUrl(S(d, "page")),
+                        Ends = Date(S(d, "ends")), EndedAt = Date(S(d, "endedAt")),
+                    };
+                    g.Published = Date(S(d, "published")) ?? DateTime.MinValue;
+                    int n; if (!int.TryParse(S(d, "id"), out n) || g.Title.Length == 0) continue;
+                    g.Id = n; list.Add(g);
+                }
+            }
+            catch (Exception) { }   // a damaged history just starts again
+            return list;
+        }
+
+        static void SaveHistory(List<Giveaway> list)
+        {
+            try
+            {
+                var rows = list.Select(g => new Dictionary<string, object> {
+                    { "id", g.Id }, { "title", g.Title }, { "worth", g.Worth }, { "type", g.Type }, { "platforms", g.Platforms },
+                    { "description", g.Description }, { "instructions", g.Instructions }, { "thumb", g.ThumbUrl }, { "open", g.OpenUrl }, { "page", g.PageUrl },
+                    { "ends", Fmt(g.Ends) }, { "published", Fmt(g.Published) }, { "endedAt", Fmt(g.EndedAt) } }).ToArray();
+                var path = HistoryPath;
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                var tmp = path + ".tmp";
+                File.WriteAllText(tmp, new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 }.Serialize(rows), new UTF8Encoding(false));
+                if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+            }
+            catch (Exception) { }
+        }
+
+        static string Fmt(DateTime? d) { return d.HasValue && d.Value != DateTime.MinValue ? d.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : ""; }
 
         static string S(IDictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture).Trim() : ""; }
 
