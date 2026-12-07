@@ -43,6 +43,7 @@ Check 'variants without text or subject' ($v0.Count -ge 1) "$($v0.Count)"
 $out = Join-Path $D 'export.jpg'
 $size = $TV.GetMethod('Save').Invoke($null, [object[]]@($v[0].Image, [string]$out))
 Check 'export under 2 MB' ($size -le 2MB -and (Test-Path $out)) "$size bytes"
+$img = [Drawing.Image]::FromFile($out); Check 'export is 1920x1080' ($img.Width -eq 1920 -and $img.Height -eq 1080) "$($img.Width)x$($img.Height)"; $img.Dispose()
 $png = Join-Path $D 'export.png'; [void]$TV.GetMethod('Save').Invoke($null, [object[]]@($v[0].Image, [string]$png))
 Check 'png export' ((Test-Path $png)) ''
 [Drawing.Bitmap]$noisy = New-Object Drawing.Bitmap 1280, 720; $rnd = New-Object Random 1
@@ -55,6 +56,14 @@ foreach ($m in 0,1,2) { foreach ($dk in $true,$false) {
     $mk = $TV.GetMethod('Mock').Invoke($null, [object[]]@($v[0].Image, $m, $dk)); $w = $mk.Width; $mk.Dispose()
     Check "mock mode $m dark=$dk" ($w -ge 168) "${w}px" } }
 
+$SM = $asm.GetType('Konbini.Thumbs.ThumbSamples')
+$sa = $SM.GetMethod('Make').Invoke($null, [object[]]@(42, 11)); $sb = $SM.GetMethod('Make').Invoke($null, [object[]]@(42, 11))
+Check 'feed samples' ($sa.Count -eq 11 -and @($sa | Where-Object { -not $_.Image -or -not $_.Title }).Count -eq 0) "$($sa.Count)"
+Check 'feed samples repeat for a seed' ($sa[3].Title -eq $sb[3].Title) ''
+Check 'feed samples vary' (@($sa | ForEach-Object { $_.Title } | Select-Object -Unique).Count -ge 8) ''
+$CI = $asm.GetType('Konbini.CardInfo'); $ci = [Activator]::CreateInstance($CI); $ci.Title = 'A very long video title that has to wrap onto a second line and then be cut off with an ellipsis'; $ci.Channel = 'Me'
+$card = $TV.GetMethod('Card').Invoke($null, [object[]]@($v[0].Image, 240, $false, $true, $ci)); Check 'card with title' ($card.Width -eq 240 -and $card.Height -gt 135) "$($card.Width)x$($card.Height)"; $card.Dispose()
+foreach ($x in $sa + $sb) { $x.Dispose() }
 foreach ($x in $v + $v0) { $x.Dispose() }; $rw.Dispose(); $rs.Dispose(); $noisy.Dispose()
 Remove-Item $D -Recurse -Force
 if ($fail) { Write-Host "$fail FAILED" -ForegroundColor Red; exit 1 } else { Write-Host 'ALL PASSED' }

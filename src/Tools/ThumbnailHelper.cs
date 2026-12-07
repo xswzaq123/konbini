@@ -22,6 +22,14 @@ namespace Konbini
         public Control CreateView() { return new ThumbnailHelperView(); }
     }
 
+    /// <summary>What a mock video card shows under the thumbnail.</summary>
+    public class CardInfo
+    {
+        public string Title, Channel, Meta, Length;
+        public Bitmap Avatar;
+        public Color AvatarColour;
+    }
+
     public class ThumbnailHelperView : UserControl, IAcceptFiles
     {
         private readonly PictureBox original;
@@ -31,6 +39,13 @@ namespace Konbini
         private readonly Button openBtn, makeBtn;
         private readonly ComboBox viewMode;
         private readonly CheckBox darkMode;
+        private readonly TextBox titleBox, channelBox;
+        private readonly ComboBox feedPick;
+        private readonly Label feedLabel;
+        private readonly Button shuffleBtn;
+        private Bitmap avatar;
+        private List<ThumbSample> samples;
+        private int feedSeed = Environment.TickCount, lastFeedWidth;
         private ThumbReport report;
         private List<ThumbVariant> variants = new List<ThumbVariant>();
         private int job;
@@ -84,21 +99,42 @@ namespace Konbini
             left.Controls.Add(scoreCard, 0, 2);
 
             // ---- right: versions previewed as YouTube cards ----
-            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(6, 0, 0, 0) };
+            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(6, 0, 0, 0) };
             right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             root.Controls.Add(right, 1, 0);
             var bar = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6), WrapContents = true };
             viewMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
-            viewMode.Items.AddRange(new object[] { "Home feed (360×202)", "Up next sidebar (168×94)", "Big (640×360)" });
+            viewMode.Items.AddRange(new object[] { "Home feed (360×202)", "Up next sidebar (168×94)", "Big (640×360)", "In a feed with other videos" });
             viewMode.SelectedIndex = 0;
             darkMode = new CheckBox { Text = "Dark mode", Checked = true, AutoSize = true, Margin = new Padding(12, 7, 0, 0) };
             status = Theme.MutedLabel(""); status.Margin = new Padding(12, 7, 0, 0); status.UseMnemonic = false;
+            feedLabel = Ui.L("In the feed:"); feedLabel.Margin = new Padding(0, 7, 4, 0);
+            feedPick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190 };
+            shuffleBtn = Theme.SecondaryButton("Shuffle");
+            feedLabel.Visible = feedPick.Visible = shuffleBtn.Visible = false;
             bar.Controls.AddRange(new Control[] { Ui.L("Preview as:"), viewMode, darkMode, status });
             right.Controls.Add(bar, 0, 0);
+            var bar2 = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6), WrapContents = true };
+            titleBox = new TextBox { Width = 250, MaxLength = 100, Margin = new Padding(3, 4, 10, 0) };
+            channelBox = new TextBox { Width = 120, MaxLength = 40, Margin = new Padding(3, 4, 10, 0) };
+            var iconBtn = Theme.SecondaryButton("Icon…");
+            bar2.Controls.AddRange(new Control[] { Ui.L("Video title:"), titleBox, Ui.L("Channel:"), channelBox, iconBtn, feedLabel, feedPick, shuffleBtn });
+            bar2.SetFlowBreak(iconBtn, true);
+            right.Controls.Add(bar2, 0, 1);
             tiles = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true };
-            right.Controls.Add(tiles, 0, 1);
+            right.Controls.Add(tiles, 0, 2);
+            iconBtn.Click += delegate { PickIcon(); };
+            shuffleBtn.Click += delegate { Shuffle(); };
+            feedPick.SelectedIndexChanged += delegate { if (viewMode.SelectedIndex == 3) ShowTiles(); };
+            var typing = new System.Windows.Forms.Timer { Interval = 250 };
+            typing.Tick += delegate { typing.Stop(); ShowTiles(); };
+            EventHandler retype = delegate { typing.Stop(); typing.Start(); };
+            titleBox.TextChanged += retype; channelBox.TextChanged += retype;
+            Disposed += delegate { typing.Dispose(); };
+            tiles.SizeChanged += delegate { if (viewMode.SelectedIndex == 3 && Math.Abs(tiles.ClientSize.Width - lastFeedWidth) > 40) ShowTiles(); };
             // Vertical scrolling only, with dark scrollbars in dark mode.
             foreach (var p in new ScrollableControl[] { checks, tiles })
             {
@@ -184,7 +220,7 @@ namespace Konbini
                     makeBtn.Enabled = openBtn.Enabled = true;
                     if (error != null) { status.Text = ""; MessageBox.Show(FindForm(), error, "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
                     if (r != null) { if (report != null) report.Dispose(); report = r; ShowReport(); }
-                    if (v != null) { foreach (var x in variants) x.Dispose(); variants = v; ShowTiles(); }
+                    if (v != null) { foreach (var x in variants) x.Dispose(); variants = v; RefreshPick(); ShowTiles(); }
                     status.Text = variants.Count + (variants.Count == 1 ? " version" : " versions") + ". Export the one you like." + (textBox.Text.Trim().Length == 0 ? " Add text for more layouts." : "");
                 });
             }
@@ -248,83 +284,233 @@ namespace Konbini
             }
         }
 
-        private void ShowTiles()
+        // The original comes first so the versions can be compared with it. It's shown, not owned: never disposed here.
+        private List<ThumbVariant> Shown()
         {
-            tiles.SuspendLayout();
-            foreach (Control c in tiles.Controls.Cast<Control>().ToList())
-            {
-                var pb = c.Controls.OfType<PictureBox>().FirstOrDefault();
-                if (pb != null && pb.Image != null) pb.Image.Dispose();
-                c.Dispose();
-            }
-            tiles.Controls.Clear();
-            int mode = Math.Max(0, viewMode.SelectedIndex);
-            // The original comes first so the versions can be compared with it. It's shown, not owned: never disposed here.
             var shown = new List<ThumbVariant>();
             if (report != null && variants.Count > 0)
                 shown.Add(new ThumbVariant { Name = "Your original", Why = "Score " + report.Score + " / 100. Compare the versions with this.", Image = report.Canvas });
             shown.AddRange(variants);
-            foreach (var v in shown)
+            return shown;
+        }
+
+        private CardInfo MyCard()
+        {
+            string t = titleBox.Text.Trim(), c = channelBox.Text.Trim();
+            return new CardInfo { Title = t.Length > 0 ? t : "Your video title", Channel = c.Length > 0 ? c : "Your channel", Meta = "1.2K views · 1 day ago", Length = "12:34", Avatar = avatar, AvatarColour = Color.FromArgb(58, 134, 255) };
+        }
+
+        private void ClearTiles()
+        {
+            foreach (Control c in tiles.Controls.Cast<Control>().ToList())
             {
-                bool isOriginal = !variants.Contains(v);
-                var mock = Mock(v.Image, mode, darkMode.Checked);
-                var tile = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = new Padding(0, 0, 14, 14) };
-                var pb = new PictureBox { Image = mock, SizeMode = PictureBoxSizeMode.AutoSize, Margin = Padding.Empty };
-                var name = new Label { AutoSize = true, Font = Theme.Bold, Text = v.Name, UseMnemonic = false, Margin = new Padding(0, 6, 0, 0) };
-                var why = Theme.MutedLabel(v.Why); why.MaximumSize = new Size(Math.Max(220, mock.Width), 0); why.UseMnemonic = false; why.Margin = Padding.Empty;
-                var export = Theme.SecondaryButton("Export…");
-                var variant = v;
-                export.Click += delegate { Export(variant); };
-                tile.Controls.Add(pb); tile.Controls.Add(name); tile.Controls.Add(why);
-                if (!isOriginal) tile.Controls.Add(export); else export.Dispose();
-                tiles.Controls.Add(tile);
+                foreach (var pb in c.Controls.OfType<PictureBox>()) if (pb.Image != null) pb.Image.Dispose();
+                var own = c as PictureBox; if (own != null && own.Image != null) own.Image.Dispose();
+                c.Dispose();
+            }
+            tiles.Controls.Clear();
+        }
+
+        // Keeps the "Show:" list in step with the original and the versions, keeping the choice where possible.
+        private void RefreshPick()
+        {
+            string was = feedPick.SelectedItem as string;
+            feedPick.Items.Clear();
+            foreach (var v in Shown()) feedPick.Items.Add(v.Name);
+            int i = was != null ? feedPick.Items.IndexOf(was) : -1;
+            if (feedPick.Items.Count > 0) feedPick.SelectedIndex = i >= 0 ? i : 0;
+        }
+
+        private void ShowTiles()
+        {
+            bool feed = viewMode.SelectedIndex == 3;
+            feedPick.Visible = feedLabel.Visible = shuffleBtn.Visible = feed;
+            tiles.SuspendLayout();
+            ClearTiles();
+            if (feed) ShowFeed();
+            else
+            {
+                int mode = Math.Max(0, viewMode.SelectedIndex);
+                var shown = Shown();
+                for (int i = 0; i < shown.Count; i++)
+                {
+                    var v = shown[i];
+                    bool isOriginal = !variants.Contains(v);
+                    int tw = mode == 1 ? 168 : mode == 2 ? 640 : 360;
+                    var mock = Card(v.Image, tw, mode == 1, darkMode.Checked, MyCard());
+                    var tile = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = new Padding(0, 0, 14, 14) };
+                    var pb = new PictureBox { Image = mock, SizeMode = PictureBoxSizeMode.AutoSize, Margin = Padding.Empty, Cursor = Cursors.Hand };
+                    int index = i;
+                    pb.Click += delegate { feedPick.SelectedIndex = index; viewMode.SelectedIndex = 3; };
+                    var name = new Label { AutoSize = true, Font = Theme.Bold, Text = v.Name, UseMnemonic = false, Margin = new Padding(0, 6, 0, 0) };
+                    var why = Theme.MutedLabel(v.Why + " Click the picture to see it in a feed."); why.MaximumSize = new Size(Math.Max(220, Math.Min(mock.Width, 400)), 0); why.UseMnemonic = false; why.Margin = Padding.Empty;
+                    tile.Controls.Add(pb); tile.Controls.Add(name); tile.Controls.Add(why);
+                    if (!isOriginal)
+                    {
+                        var export = Theme.SecondaryButton("Export…");
+                        var variant = v;
+                        export.Click += delegate { Export(variant); };
+                        tile.Controls.Add(export);
+                    }
+                    tiles.Controls.Add(tile);
+                }
             }
             Theme.Apply(tiles);
             if (tiles.IsHandleCreated) Theme.NativeTheme(tiles, Theme.IsDark ? "DarkMode_Explorer" : null);
             tiles.ResumeLayout();
         }
 
-        /// <summary>The thumbnail as YouTube shows it: rounded corners, the length badge, a placeholder title and
-        /// channel line, on a dark or light page.</summary>
-        public static Bitmap Mock(Bitmap thumb, int mode, bool dark)
+        /// <summary>The chosen thumbnail in a 3-column home feed among made-up videos, at a random spot.</summary>
+        private void ShowFeed()
         {
-            int tw = mode == 1 ? 168 : mode == 2 ? 640 : 360, th = tw * 9 / 16;
-            bool side = mode == 1;
-            int w = side ? tw + 210 : tw, h = side ? th + 8 : th + 74;
-            var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
-            Color page = dark ? Color.FromArgb(15, 15, 15) : Color.White, line = dark ? Color.FromArgb(62, 62, 62) : Color.FromArgb(222, 222, 222);
-            using (var g = Graphics.FromImage(bmp))
+            var shown = Shown();
+            if (shown.Count == 0)
             {
-                g.Clear(page);
-                g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                var r = new RectangleF(0, 0, tw, th);
-                using (var path = Theme.RoundRect(r, mode == 1 ? 6 : 10))
+                tiles.Controls.Add(Theme.MutedLabel("Open a thumbnail first, then see how it stands out among other videos."));
+                return;
+            }
+            if (samples == null)
+                samples = ThumbSamples.Make(feedSeed, 11);
+            var mine = shown[Math.Max(0, Math.Min(shown.Count - 1, feedPick.SelectedIndex))];
+            int avail = Math.Max(480, tiles.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 8);
+            lastFeedWidth = tiles.ClientSize.Width;
+            int cols = 3, gap = 14;
+            int cw = Math.Max(150, Math.Min(360, (avail - gap * (cols - 1)) / cols));
+            int slot = new Random(feedSeed).Next(cols * 3);
+            bool dark = darkMode.Checked;
+            var cards = new List<Bitmap>();
+            try
+            {
+                for (int i = 0, s = 0; i < cols * 3; i++)
                 {
-                    g.SetClip(path);
-                    g.DrawImage(thumb, r);
-                    g.ResetClip();
-                }
-                using (var f = new Font("Segoe UI", mode == 1 ? 7.5f : 9f, FontStyle.Bold, GraphicsUnit.Point))
-                {
-                    var sz = g.MeasureString("12:34", f);
-                    var badge = new RectangleF(tw - sz.Width - 8, th - sz.Height - 6, sz.Width + 2, sz.Height);
-                    using (var p = Theme.RoundRect(badge, 3)) using (var b = new SolidBrush(Color.FromArgb(205, 0, 0, 0))) g.FillPath(b, p);
-                    g.DrawString("12:34", f, Brushes.White, badge.X + 1, badge.Y);
-                }
-                using (var b = new SolidBrush(line))
-                {
-                    if (side)
-                    {
-                        g.FillRectangle(b, tw + 10, 4, 180, 11); g.FillRectangle(b, tw + 10, 20, 130, 11); g.FillRectangle(b, tw + 10, 42, 90, 8);
-                    }
+                    if (i == slot) cards.Add(Card(mine.Image, cw, false, dark, MyCard()));
                     else
                     {
-                        g.FillEllipse(b, 0, th + 12, 36, 36);
-                        g.FillRectangle(b, 48, th + 14, Math.Min(tw - 60, 270), 12); g.FillRectangle(b, 48, th + 32, Math.Min(tw - 100, 190), 12); g.FillRectangle(b, 48, th + 54, 120, 9);
+                        var smp = samples[s++];
+                        cards.Add(Card(smp.Image, cw, false, dark, new CardInfo { Title = smp.Title, Channel = smp.Channel, Meta = smp.Meta, Length = smp.Length, AvatarColour = smp.AvatarColour }));
                     }
                 }
+                int ch = cards.Max(c => c.Height);
+                var grid = new Bitmap(cols * cw + gap * (cols - 1) + 2 * gap, 3 * ch + 2 * gap + 2 * gap, PixelFormat.Format24bppRgb);
+                using (var g = Graphics.FromImage(grid))
+                {
+                    g.Clear(dark ? Color.FromArgb(15, 15, 15) : Color.White);
+                    for (int i = 0; i < cards.Count; i++) g.DrawImage(cards[i], gap + (i % cols) * (cw + gap), gap + (i / cols) * (ch + gap));
+                }
+                tiles.Controls.Add(new PictureBox { Image = grid, SizeMode = PictureBoxSizeMode.AutoSize, Margin = Padding.Empty });
+                var where = Theme.MutedLabel("Does yours catch your eye first? It's in row " + (slot / cols + 1) + ", column " + (slot % cols + 1) +
+                    ". The other videos are made up, drawn in different styles. Shuffle to move it and change them.");
+                where.MaximumSize = new Size(grid.Width, 0); where.UseMnemonic = false; where.Margin = new Padding(0, 8, 0, 0);
+                tiles.SetFlowBreak(tiles.Controls[0], true);
+                tiles.Controls.Add(where);
             }
-            return bmp;
+            finally { foreach (var c in cards) c.Dispose(); }
+        }
+
+        private void Shuffle()
+        {
+            feedSeed = Environment.TickCount ^ new Random().Next();
+            if (samples != null) { foreach (var s in samples) s.Dispose(); samples = null; }
+            ShowTiles();
+        }
+
+        private void PickIcon()
+        {
+            using (var d = new OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.gif", Title = "Choose your channel icon" })
+            {
+                if (d.ShowDialog(FindForm()) != DialogResult.OK) return;
+                try
+                {
+                    Bitmap sq;
+                    using (var src = new Bitmap(d.FileName))
+                    {
+                        int s = Math.Min(src.Width, src.Height);
+                        sq = new Bitmap(96, 96, PixelFormat.Format32bppArgb);
+                        using (var g = Graphics.FromImage(sq))
+                        {
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            g.DrawImage(src, new Rectangle(0, 0, 96, 96), new Rectangle((src.Width - s) / 2, (src.Height - s) / 2, s, s), GraphicsUnit.Pixel);
+                        }
+                    }
+                    if (avatar != null) avatar.Dispose();
+                    avatar = sq;
+                    ShowTiles();
+                }
+                catch (Exception) { MessageBox.Show(FindForm(), "That file isn't a readable image.", "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            }
+        }
+
+        /// <summary>The thumbnail as YouTube shows it on a 360-wide Home card, the 168-wide Up next row or a big card.</summary>
+        public static Bitmap Mock(Bitmap thumb, int mode, bool dark)
+        {
+            return Card(thumb, mode == 1 ? 168 : mode == 2 ? 640 : 360, mode == 1, dark, new CardInfo { Title = "Your video title", Channel = "Your channel", Meta = "1.2K views · 1 day ago", Length = "12:34", AvatarColour = Color.FromArgb(58, 134, 255) });
+        }
+
+        /// <summary>One YouTube-style video card: rounded thumbnail with the length badge, then the channel icon, title
+        /// (two lines at most), channel and views, on a dark or light page. <paramref name="side"/> is the Up next layout.</summary>
+        public static Bitmap Card(Bitmap thumb, int tw, bool side, bool dark, CardInfo info)
+        {
+            int th = tw * 9 / 16;
+            float s = side ? 1f : Math.Max(0.7f, Math.Min(1.2f, tw / 360f));
+            Color page = dark ? Color.FromArgb(15, 15, 15) : Color.White;
+            Color text = dark ? Color.FromArgb(241, 241, 241) : Color.FromArgb(15, 15, 15), muted = dark ? Color.FromArgb(170, 170, 170) : Color.FromArgb(96, 96, 96);
+            using (var titleFont = new Font("Segoe UI Semibold", (side ? 13f : 15f) * s, GraphicsUnit.Pixel))
+            using (var smallFont = new Font("Segoe UI", (side ? 12f : 13f) * s, GraphicsUnit.Pixel))
+            using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisWord })
+            {
+                int titleLine = (int)Math.Ceiling(titleFont.GetHeight()), smallLine = (int)Math.Ceiling(smallFont.GetHeight());
+                int textX = side ? tw + 8 : (int)(48 * s);
+                int w = side ? tw + 220 : tw;
+                int textW = w - textX - 4;
+                int h = side ? Math.Max(th, 2 * titleLine + 2 * smallLine + 6) + 8 : th + (int)(12 * s) + 2 * titleLine + 2 * smallLine + (int)(12 * s);
+                var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.Clear(page);
+                    g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    var r = new RectangleF(0, 0, tw, th);
+                    using (var path = Theme.RoundRect(r, side ? 6 : 10 * s))
+                    {
+                        g.SetClip(path);
+                        g.DrawImage(thumb, r);
+                        g.ResetClip();
+                    }
+                    using (var f = new Font("Segoe UI", side ? 7.5f : 9f * s, FontStyle.Bold, GraphicsUnit.Point))
+                    {
+                        string len = info.Length ?? "12:34";
+                        var sz = g.MeasureString(len, f);
+                        var badge = new RectangleF(tw - sz.Width - 8, th - sz.Height - 6, sz.Width + 2, sz.Height);
+                        using (var p = Theme.RoundRect(badge, 3)) using (var b = new SolidBrush(Color.FromArgb(205, 0, 0, 0))) g.FillPath(b, p);
+                        g.DrawString(len, f, Brushes.White, badge.X + 1, badge.Y);
+                    }
+                    float y = side ? 0 : th + 12 * s;
+                    if (!side)
+                    {
+                        float d = 36 * s;
+                        var circle = new RectangleF(0, y, d, d);
+                        if (info.Avatar != null)
+                            using (var clip = new GraphicsPath()) { clip.AddEllipse(circle); g.SetClip(clip); g.DrawImage(info.Avatar, circle); g.ResetClip(); }
+                        else
+                        {
+                            using (var b = new SolidBrush(info.AvatarColour)) g.FillEllipse(b, circle);
+                            string initial = string.IsNullOrEmpty(info.Channel) ? "" : info.Channel.Substring(0, 1).ToUpperInvariant();
+                            using (var f = new Font("Segoe UI Semibold", 16f * s, GraphicsUnit.Pixel))
+                            using (var c = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                                g.DrawString(initial, f, Brushes.White, circle, c);
+                        }
+                    }
+                    using (var b = new SolidBrush(text)) g.DrawString(info.Title ?? "", titleFont, b, new RectangleF(textX, y, textW, 2 * titleLine), sf);
+                    var titleSize = g.MeasureString(info.Title ?? "", titleFont, textW, sf);
+                    y += Math.Min(2 * titleLine, (int)Math.Ceiling(titleSize.Height)) + 2;
+                    using (var b = new SolidBrush(muted))
+                    {
+                        g.DrawString(info.Channel ?? "", smallFont, b, new RectangleF(textX, y, textW, smallLine), sf);
+                        g.DrawString(info.Meta ?? "", smallFont, b, new RectangleF(textX, y + smallLine, textW, smallLine), sf);
+                    }
+                }
+                return bmp;
+            }
         }
 
         private void Export(ThumbVariant v)
@@ -334,29 +520,47 @@ namespace Konbini
             using (var d = new SaveFileDialog
             {
                 Filter = "JPEG (best for YouTube)|*.jpg|PNG|*.png", InitialDirectory = dir,
-                FileName = baseName + "_" + BatchImagePanel.SafeSuffix(v.Name) + ".jpg", OverwritePrompt = true, Title = "Export thumbnail"
+                FileName = baseName + "_" + BatchImagePanel.SafeSuffix(v.Name) + ".jpg", OverwritePrompt = true, Title = "Export thumbnail (1920×1080)"
             })
             {
                 if (d.ShowDialog(FindForm()) != DialogResult.OK) return;
                 if (report != null && string.Equals(Path.GetFullPath(d.FileName), Path.GetFullPath(report.Path), StringComparison.OrdinalIgnoreCase))
                 { MessageBox.Show(FindForm(), "Choose a different name so your original isn't replaced.", "Thumbnail Helper"); return; }
-                try { long size = Save(v.Image, d.FileName); status.Text = "Saved " + Path.GetFileName(d.FileName) + " (" + ImageUtil.FormatBytes(size) + ")."; }
+                try
+                {
+                    long size = Save(v.Image, d.FileName);
+                    status.Text = "Saved " + Path.GetFileName(d.FileName) + " (1920×1080, " + ImageUtil.FormatBytes(size) + ")." +
+                        (size > MaxBytes ? " It's over YouTube's 2 MB limit: export as JPEG instead." : "");
+                }
                 catch (Exception ex) { MessageBox.Show(FindForm(), "Couldn't save: " + BatchImagePanel.FriendlyError(ex), "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             }
         }
 
-        /// <summary>Saves at 1280×720: JPEG starts at quality 92 and steps down until it's under YouTube's 2 MB limit.</summary>
+        public const int ExportW = 1920, ExportH = 1080;
+        const long MaxBytes = 2 * 1024 * 1024;
+
+        /// <summary>Saves at 1920×1080. JPEG starts at quality 92 and steps down until it's under YouTube's 2 MB limit.</summary>
         public static long Save(Bitmap img, string path)
         {
-            if (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) { img.Save(path, ImageFormat.Png); return new FileInfo(path).Length; }
-            byte[] data = null;
-            for (int q = 92; q >= 50; q -= 6)
+            using (var big = new Bitmap(ExportW, ExportH, PixelFormat.Format24bppRgb))
             {
-                data = Conversion.ImageConv.JpegBytes(img, q);
-                if (data.Length <= 2 * 1024 * 1024) break;
+                using (var g = Graphics.FromImage(big))
+                using (var attrs = new ImageAttributes())
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.CompositingQuality = CompositingQuality.HighQuality;
+                    attrs.SetWrapMode(WrapMode.TileFlipXY); // no dark fringe at the edges
+                    g.DrawImage(img, new Rectangle(0, 0, ExportW, ExportH), 0, 0, img.Width, img.Height, GraphicsUnit.Pixel, attrs);
+                }
+                if (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) { big.Save(path, ImageFormat.Png); return new FileInfo(path).Length; }
+                byte[] data = null;
+                for (int q = 92; q >= 50; q -= 6)
+                {
+                    data = Conversion.ImageConv.JpegBytes(big, q);
+                    if (data.Length <= MaxBytes) break;
+                }
+                File.WriteAllBytes(path, data);
+                return data.Length;
             }
-            File.WriteAllBytes(path, data);
-            return data.Length;
         }
 
         protected override void Dispose(bool disposing)
@@ -367,6 +571,8 @@ namespace Konbini
                 if (report != null) report.Dispose();
                 foreach (var v in variants) v.Dispose();
                 if (original.Image != null) original.Image.Dispose();
+                if (avatar != null) avatar.Dispose();
+                if (samples != null) foreach (var x in samples) x.Dispose();
             }
             base.Dispose(disposing);
         }
