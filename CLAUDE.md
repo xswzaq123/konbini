@@ -140,13 +140,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Page:** live preview (120 ms debounce) with warnings for low contrast, inverted colours, dense codes, a missing `https://`.
 - **Tests:** `tests\qrcode.ps1`.
 
-**Free Games** (`srcGamesGamerPower.cs`, `srcToolsreegames.cs`), category other, **off by default** (`settings.defaultoff`):
-- **source:** the gamerpower feed (`https://www.gamerpower.com/api/giveaways`), fetched whole and filtered locally. **approved exception to the download rules:** only when the page is first shown or on refresh, only https from `www.gamerpower.com` (the final host after redirects too), size-capped; covers come from the same host and must decode as images. `safeurl` drops any link not on that host.
-- **stores** (`gamerpower.stores`): steam, epic, gog, ubisoft, ea, battle.net, itch.io, drm-free, playstation, xbox, switch, android, ios, vr, matched against the feed's `platforms`. expired entries are dropped.
-- **page:** self-painted `gametile`s in a wrapping grid (no horizontal scroll); clicking one opens the gamerpower link in the browser. nothing is claimed or signed in to by konbini.
-- **tests:** `testsreegames.ps1` (`-offline` skips the one live request; `feedoverride` and `nocovers` are the test switches).
+**Free Games** (`src\Games\GamerPower.cs`, `src\Tools\FreeGames.cs`), category Other, **off by default** (`Settings.DefaultOff`):
+- **Source:** the GamerPower feed (`https://www.gamerpower.com/api/giveaways`), fetched whole and filtered locally. **Approved exception to the download rules:** only when the page is first shown or on Refresh, only HTTPS from `www.gamerpower.com` (the final host after redirects too), size-capped; covers come from the same host and must decode as images. `SafeUrl` drops any link not on that host.
+- **Stores** (`GamerPower.Stores`): Steam, Epic, GOG, Ubisoft, EA, Battle.net, itch.io, DRM-free, PlayStation, Xbox, Switch, Android, iOS, VR, matched against the feed's `platforms`. Expired entries are dropped.
+- **Page:** self-painted `GameTile`s in a wrapping grid (no horizontal scroll); clicking one opens the GamerPower link in the browser. Konbini never claims games or signs in to stores.
+- **Tests:** `tests\freegames.ps1` (`-offline` skips the one live request; `FeedOverride` and `NoCovers` are the test switches).
 
-**ai upscaler model:** `models\realesr-general-x4v3.onnx` is Real-ESRGAN (BSD-3), embedded into the exe by `build.ps1` and run through the in-box Windows ML (`Windows.AI.winmd`). It was generated once by `tools\export-model.py` in a throwaway Python virtual environment. The ONNX input is fixed at 464×464 (a 384-pixel tile plus a 40-pixel margin, wider than the model's 34-pixel receptive field so there are no seams). `TILE` in the script must match `Tile`/`Margin` in `src\Upscale\AiUpscaler.cs`.
+**AI upscaler model:** `models\realesr-general-x4v3.onnx` is Real-ESRGAN (BSD-3), embedded into the exe by `build.ps1` and run through the in-box Windows ML (`Windows.AI.winmd`). It was generated once by `tools\export-model.py` in a throwaway Python virtual environment. The ONNX input is fixed at 464×464 (a 384-pixel tile plus a 40-pixel margin, wider than the model's 34-pixel receptive field so there are no seams). `TILE` in the script must match `Tile`/`Margin` in `src\Upscale\AiUpscaler.cs`.
 
 **Background remover:** the user picks one of four models (`src\BgRemove\BgModels.cs`), each a dependency in `Registry`.
 
