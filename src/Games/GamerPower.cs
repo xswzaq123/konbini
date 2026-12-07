@@ -53,19 +53,19 @@ namespace Konbini.Games
         /// badge text drawn on a tile, and the badge colour (each store's own brand colour; drawn, not a logo file).</summary>
         public static readonly string[][] Stores =
         {
-            new[] { "Steam", "Steam", "STEAM", "#1B2838" },
-            new[] { "Epic Games Store", "Epic Games Store", "EPIC", "#2A2A2A" },
+            new[] { "Steam", "Steam", "STEAM", "#1A9FFF" },
+            new[] { "Epic Games Store", "Epic Games Store", "EPIC", "#0078F2" },
             new[] { "GOG", "GOG", "GOG", "#86328A" },
             new[] { "Ubisoft", "Ubisoft", "UBISOFT", "#0070FF" },
             new[] { "EA app", "EA Games|Origin", "EA", "#FF4747" },
             new[] { "Battle.net", "Battle.net", "BATTLE.NET", "#148EFF" },
             new[] { "itch.io", "Itch.io", "ITCH.IO", "#FA5C5C" },
-            new[] { "DRM-free", "DRM-Free", "DRM-FREE", "#4B5563" },
+            new[] { "DRM-free", "DRM-Free", "DRM-FREE", "#0D9488" },
             new[] { "PlayStation", "PlayStation", "PLAYSTATION", "#0070D1" },
             new[] { "Xbox", "Xbox", "XBOX", "#107C10" },
             new[] { "Nintendo Switch", "Switch", "SWITCH", "#E60012" },
             new[] { "Android", "Android", "ANDROID", "#3DDC84" },
-            new[] { "iPhone and iPad", "iOS", "IOS", "#555555" },
+            new[] { "iPhone and iPad", "iOS", "IOS", "#0D96F6" },
             new[] { "VR", "VR", "VR", "#7C3AED" },
         };
 
