@@ -117,13 +117,13 @@ namespace Konbini
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             root.Controls.Add(right, 1, 0);
             var bar = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6), WrapContents = true };
-            viewMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
+            viewMode = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
             viewMode.Items.AddRange(new object[] { "Home feed (360×202)", "Up next sidebar (168×94)", "Big (640×360)", "In a feed with other videos" });
             viewMode.SelectedIndex = 0;
             darkMode = new CheckBox { Text = "Dark mode", Checked = true, AutoSize = true, Margin = new Padding(12, 7, 0, 0) };
             status = Theme.MutedLabel(""); status.Margin = new Padding(12, 7, 0, 0); status.UseMnemonic = false;
             feedLabel = Ui.L("In the feed:"); feedLabel.Margin = new Padding(0, 7, 4, 0);
-            feedPick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
+            feedPick = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
             shuffleBtn = Theme.SecondaryButton("Shuffle");
             
             // Owner-drawn before they're added: switching later recreates the handle, which reorders a FlowLayoutPanel.
@@ -134,7 +134,7 @@ namespace Konbini
             titleBox = new TextBox { Width = 250, MaxLength = 100, Margin = new Padding(3, 4, 10, 0) };
             channelBox = new TextBox { Width = 120, MaxLength = 40, Margin = new Padding(3, 4, 10, 0) };
             iconBtn = Theme.SecondaryButton("Icon…");
-            feedSource = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 175 };
+            feedSource = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 175 };
             feedSource.Items.AddRange(new object[] { "Made-up videos", "My picks", "My picks + made-up" });
             feedSource.SelectedIndex = 0;
             sourceLabel = Ui.L("Others:"); sourceLabel.Margin = new Padding(8, 7, 4, 0);
