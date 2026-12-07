@@ -240,6 +240,7 @@ The version lives in `src\AppInfo.cs` (`AppInfo.Version`) and in `installer\Setu
 - **Favourites** (sidebar): `Settings.FavoriteTools` (names in the user's order, saved as `favoriteTools=a|b`). `Populate` puts them in a `★  FAVOURITES` group after Home and leaves them out of their category, so each tool is listed once (the nav holds `ITool` objects, so a duplicate would confuse selection). `MainForm.HookFavorites`: right-click menu (`Theme.Menu()`, a themed `ContextMenuStrip`) to add/remove/move, Alt+Up/Down on the selected favourite, and drag to reorder (`DoDragDrop`, so the list doesn't switch pages mid-drag; `FavSlot` maps the drop point to the saved list, `dropLine` draws the marker). Tested in `smoke.ps1`.
 - **Theming** (`src/Theme.cs`, `src/Settings.cs`):
   - `Theme.Apply(control)` walks the control tree and colours each control by its type and its `Tag` marker (`primary`, `muted`, `sidebar`, `toggle-on`, `toggle-off`). After building controls dynamically, call `Theme.Apply` on their container.
+  - Every auto-scrolling panel gets the dark scrollbar from `Theme.Apply` (`ScrollbarTheme`, re-applied on handle creation, colour change and resize), so new pages don't need their own `NativeTheme` call.
   - Dark mode also uses `SetWindowTheme` (`DarkMode_ItemsView`, `DarkMode_CFD`) and the DWM title-bar attributes.
   - Settings (theme mode and default batch view) are saved to a file. `Settings.Save()` calls `Theme.Refresh()` and raises `Changed`.
 - **Custom controls:**

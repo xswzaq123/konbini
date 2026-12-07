@@ -562,6 +562,8 @@ namespace Konbini
         {
             Font = Theme.Body;
             var stack = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
+            // Vertical scrolling only (no sideways bar when the vertical one takes some width)
+            stack.AutoScroll = false; stack.HorizontalScroll.Maximum = 0; stack.HorizontalScroll.Visible = false; stack.HorizontalScroll.Enabled = false; stack.AutoScroll = true;
             Controls.Add(stack);
 
             stack.Controls.Add(Group("Appearance", "Theme",

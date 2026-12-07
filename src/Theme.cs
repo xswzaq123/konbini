@@ -243,6 +243,8 @@ namespace Konbini
                 c.BackColor = bg;
                 if (c is SlimProgress) c.Invalidate();
             }
+            var sc = c as ScrollableControl;
+            if (sc != null && sc.AutoScroll) ScrollbarTheme(sc);
             foreach (Control child in c.Controls) Apply(child, c is ListView ? c.BackColor : childBg);
         }
 
@@ -258,6 +260,22 @@ namespace Konbini
         private static void WhenCreated(Control c, Action a)
         {
             if (c.IsHandleCreated) a(); else c.HandleCreated += delegate { a(); };
+        }
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, object> scrollHooked = new System.Runtime.CompilerServices.ConditionalWeakTable<Control, object>();
+
+        /// <summary>Dark scrollbars on every auto-scrolling panel (the default is a white bar). Re-applied when the handle is
+        /// made, the colours change, or the size changes (a bar that appears later picks up the theme then).</summary>
+        private static void ScrollbarTheme(Control c)
+        {
+            object seen;
+            if (!scrollHooked.TryGetValue(c, out seen))
+            {
+                scrollHooked.Add(c, null);
+                EventHandler again = delegate { if (c.IsHandleCreated) try { SetWindowTheme(c.Handle, IsDark ? "DarkMode_Explorer" : null, null); } catch { } };
+                c.HandleCreated += again; c.BackColorChanged += again; c.SizeChanged += again;
+            }
+            if (c.IsHandleCreated) try { SetWindowTheme(c.Handle, IsDark ? "DarkMode_Explorer" : null, null); } catch { }
         }
 
         internal static void NativeTheme(Control c, string name)
