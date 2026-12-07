@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler and Merge PDF. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
+Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Merge PDF and Compress PDF. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
 
 ## Commands
 
@@ -58,6 +58,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Page ranges** (`PdfMerge.ParseRanges`): `1-3, 7, 10-`, backwards `5-1`, blank = all. Kept per file and shown in the Result column.
 - **Home** suggests it only for two or more PDFs.
 - **Tests:** `tests\pdfmerge.ps1` (`-MTA`) builds its own PDFs (classic, object-stream, damaged, encrypted) plus one from "Microsoft Print to PDF", and checks page order by rendering each page's colour.
+
+**Compress PDF** (`src\Convert\PdfCompress.cs`, `src\Tools\CompressPdf.cs`):
+- **Light / Recommended / Strong** copy the whole document with `MergeWriter.CopyWhole` (from the catalog and `/Info`, so bookmarks, links, forms and text are kept, and unused objects are dropped). `StreamTransform` re-encodes images and `StripJunk` drops `/Thumb` and `/PieceInfo`.
+- **Images:** only 8-bit RGB/grey images (DeviceRGB/Gray, Cal*, ICCBased N=1/3) with no `/Mask`, `/Decode` or `/ImageMask` are touched. They're capped at 3000/2000/1400 px on the long side and saved as JPEG at quality 85/75/60. A Flate image is only turned into JPEG if `LooksLikePhoto` (many distinct colours), so line art and screenshots stay sharp. A replacement is kept only if it's at least 10% smaller.
+- **Uncompressed streams** get Flate (`PdfCompress.Zlib`, which writes the zlib header and Adler-32 that PDF needs).
+- **Maximum** renders each page at 150 dpi through Windows.Data.Pdf and writes JPEG pages with `PdfWriter.AddJpegPage(jpeg, px, px, ptW, ptH)`. Text stops being selectable; the UI says so.
+- **Keep original:** if the result isn't smaller, no copy is written and the row says so.
+- **Home** has a one-click Compress for PDFs.
+- **Tests:** `tests\pdfcompress.ps1` (`-MTA`).
 
 **AI upscaler model:** `models\realesr-general-x4v3.onnx` is Real-ESRGAN (BSD-3), embedded into the exe by `build.ps1` and run through the in-box Windows ML (`Windows.AI.winmd`). It was generated once by `tools\export-model.py` in a throwaway Python virtual environment. The ONNX input is fixed at 464×464 (a 384-pixel tile plus a 40-pixel margin, wider than the model's 34-pixel receptive field so there are no seams). `TILE` in the script must match `Tile`/`Margin` in `src\Upscale\AiUpscaler.cs`.
 

@@ -255,13 +255,16 @@ namespace Konbini.Conversion
             try { ReadXrefChain(); } catch (Exception) { xref.Clear(); trailer = null; }
             if (trailer == null || !trailer.ContainsKey("Root")) Rebuild();
             if (trailer.ContainsKey("Encrypt"))
-                throw new InvalidDataException("This PDF is password-protected or encrypted. Open it, print it to \"Microsoft Print to PDF\" to make an unprotected copy, and merge that instead.");
+                throw new InvalidDataException("This PDF is password-protected or encrypted. Open it, print it to \"Microsoft Print to PDF\" to make an unprotected copy, and use that instead.");
             try { LoadPages(); }
             catch (Exception) { if (rebuilt) throw; Rebuild(); LoadPages(); }
             if (PageRefs.Count == 0) throw new InvalidDataException("This PDF has no pages.");
         }
 
         public int PageCount { get { return PageRefs.Count; } }
+        /// <summary>The trailer's /Root (catalog) and /Info entries, as stored (usually references).</summary>
+        public object Root { get { return trailer["Root"]; } }
+        public object Info { get { object o; return trailer.TryGetValue("Info", out o) ? o : null; } }
 
         public object Resolve(object o)
         {
@@ -661,7 +664,7 @@ namespace Konbini.Conversion
             }
         }
 
-        private sealed class MergeWriter : IDisposable
+        internal sealed class MergeWriter : IDisposable
         {
             private static readonly Encoding Latin1 = Encoding.GetEncoding(28591);
             private readonly FileStream fs;
@@ -671,6 +674,10 @@ namespace Konbini.Conversion
             private const int CatalogNum = 1, PagesNum = 2;
 
             public int PageCount { get { return pages.Count; } }
+            /// <summary>Optional: replaces a stream as it's copied (Compress PDF recompresses images here).</summary>
+            public Func<PdfStream, PdfStream> StreamTransform;
+            /// <summary>Drop page thumbnails and application private data (/Thumb, /PieceInfo) while copying.</summary>
+            public bool StripJunk;
 
             public MergeWriter(string path)
             {
@@ -695,33 +702,7 @@ namespace Konbini.Conversion
                     int n = Reserve(); newPageNums.Add(n);
                     if (!map.ContainsKey(doc.PageRefs[i].Num)) map[doc.PageRefs[i].Num] = n;
                 }
-                // Copies a value; indirect objects get a new number and are queued. Links to pages that aren't
-                // included become null (otherwise they'd drag the rest of the source file in).
-                Func<object, object> copy = null;
-                copy = o =>
-                {
-                    var r = o as PdfRef;
-                    if (r != null)
-                    {
-                        int n;
-                        if (map.TryGetValue(r.Num, out n)) return new PdfRef(n, 0);
-                        if (allPages.Contains(r.Num)) return PdfNull.Value;
-                        n = Reserve(); map[r.Num] = n; queue.Enqueue(new KeyValuePair<int, int>(r.Num, n));
-                        return new PdfRef(n, 0);
-                    }
-                    var l = o as List<object>;
-                    if (l != null) { var c = new List<object>(l.Count); foreach (var x in l) c.Add(copy(x)); return c; }
-                    var d = o as Dictionary<string, object>;
-                    if (d != null) { var c = new Dictionary<string, object>(d.Count); foreach (var kv in d) c[kv.Key] = copy(kv.Value); return c; }
-                    var s = o as PdfStream;
-                    if (s != null)
-                    {
-                        var c = (Dictionary<string, object>)copy(s.Dict);
-                        c["Length"] = (long)s.Data.Length;
-                        return new PdfStream { Dict = c, Data = s.Data };
-                    }
-                    return o;
-                };
+                Func<object, object> copy = o => Copy(o, map, queue, allPages);
                 for (int k = 0; k < indexes.Count; k++)
                 {
                     if (cancelled != null && cancelled()) throw new OperationCanceledException();
@@ -741,6 +722,65 @@ namespace Konbini.Conversion
                         if ((++written & 255) == 0 && cancelled != null && cancelled()) throw new OperationCanceledException();
                     }
                 }
+            }
+
+            // Copies a value; indirect objects get a new number and are queued. Links to pages in nullPages (pages that
+            // aren't included) become null, otherwise they'd drag the rest of the source file in.
+            private object Copy(object o, Dictionary<int, int> map, Queue<KeyValuePair<int, int>> queue, HashSet<int> nullPages)
+            {
+                var r = o as PdfRef;
+                if (r != null)
+                {
+                    int n;
+                    if (map.TryGetValue(r.Num, out n)) return new PdfRef(n, 0);
+                    if (nullPages != null && nullPages.Contains(r.Num)) return PdfNull.Value;
+                    n = Reserve(); map[r.Num] = n; queue.Enqueue(new KeyValuePair<int, int>(r.Num, n));
+                    return new PdfRef(n, 0);
+                }
+                var l = o as List<object>;
+                if (l != null) { var c = new List<object>(l.Count); foreach (var x in l) c.Add(Copy(x, map, queue, nullPages)); return c; }
+                var d = o as Dictionary<string, object>;
+                if (d != null)
+                {
+                    var c = new Dictionary<string, object>(d.Count);
+                    foreach (var kv in d)
+                    {
+                        if (StripJunk && (kv.Key == "Thumb" || kv.Key == "PieceInfo")) continue;
+                        c[kv.Key] = Copy(kv.Value, map, queue, nullPages);
+                    }
+                    return c;
+                }
+                var s = o as PdfStream;
+                if (s != null)
+                {
+                    if (StreamTransform != null) s = StreamTransform(s) ?? s;
+                    var c = (Dictionary<string, object>)Copy(s.Dict, map, queue, nullPages);
+                    c["Length"] = (long)s.Data.Length;
+                    return new PdfStream { Dict = c, Data = s.Data };
+                }
+                return o;
+            }
+
+            /// <summary>Copies everything reachable from the catalog (and /Info), so bookmarks, forms and links are kept;
+            /// unused objects are left behind. Then writes the cross-reference table.</summary>
+            public void CopyWhole(PdfReader doc, Func<bool> cancelled)
+            {
+                var map = new Dictionary<int, int>();
+                var queue = new Queue<KeyValuePair<int, int>>();
+                var root = Copy(doc.Root, map, queue, null) as PdfRef;
+                object infoCopy = doc.Info != null ? Copy(doc.Info, map, queue, null) : null;
+                var info = infoCopy as PdfRef;
+                if (info == null && infoCopy is Dictionary<string, object>) { info = new PdfRef(Reserve(), 0); WriteObject(info.Num, infoCopy); } // stored directly in the trailer
+                if (root == null) throw new InvalidDataException("This PDF is damaged and its pages can't be found.");
+                int written = 0;
+                while (queue.Count > 0)
+                {
+                    var job = queue.Dequeue();
+                    WriteObject(job.Value, Copy(doc.Get(job.Key), map, queue, null));
+                    if ((++written & 15) == 0 && cancelled != null && cancelled()) throw new OperationCanceledException();
+                }
+                WriteXref(root.Num, info != null ? info.Num : 0);
+                fs.Flush(true);
             }
 
             private void WriteObject(int num, object o)
@@ -858,12 +898,17 @@ namespace Konbini.Conversion
                 foreach (int p in pages) kids.Add(new PdfRef(p, 0));
                 WriteObject(PagesNum, new Dictionary<string, object> { { "Type", new PdfName("Pages") }, { "Kids", kids }, { "Count", (long)pages.Count } });
                 WriteObject(CatalogNum, catalog);
+                WriteXref(CatalogNum, 0);
+            }
+
+            private void WriteXref(int root, int info)
+            {
                 long xrefAt = fs.Position;
                 var sb = new StringBuilder();
                 sb.Append("xref\n0 ").Append(offsets.Count).Append("\n0000000000 65535 f \n");
                 for (int i = 1; i < offsets.Count; i++)
                     sb.Append(offsets[i] > 0 ? offsets[i].ToString("D10") + " 00000 n \n" : "0000000000 00000 f \n");
-                sb.Append("trailer\n<< /Size ").Append(offsets.Count).Append(" /Root 1 0 R >>\nstartxref\n").Append(xrefAt).Append("\n%%EOF\n");
+                sb.Append("trailer\n<< /Size ").Append(offsets.Count).Append(" /Root ").Append(root).Append(" 0 R").Append(info > 0 ? " /Info " + info + " 0 R" : "").Append(" >>\nstartxref\n").Append(xrefAt).Append("\n%%EOF\n");
                 Raw(sb.ToString());
                 fs.Flush(true);
             }

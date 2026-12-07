@@ -34,6 +34,22 @@ namespace Konbini.Conversion
 
         // ---------- images ----------
 
+        /// <summary>A page of exactly ptW × ptH points filled by the JPEG (Compress PDF's page-to-image mode).</summary>
+        public void AddJpegPage(byte[] jpeg, int pxW, int pxH, float ptW, float ptH)
+        {
+            FlushTextPage();
+            var head = Encoding.ASCII.GetBytes("<< /Type /XObject /Subtype /Image /Width " + pxW + " /Height " + pxH +
+                " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpeg.Length + " >>\nstream\n");
+            var tail = Encoding.ASCII.GetBytes("\nendstream");
+            var img = new byte[head.Length + jpeg.Length + tail.Length];
+            Buffer.BlockCopy(head, 0, img, 0, head.Length);
+            Buffer.BlockCopy(jpeg, 0, img, head.Length, jpeg.Length);
+            Buffer.BlockCopy(tail, 0, img, head.Length + jpeg.Length, tail.Length);
+            int imgId = Add(img);
+            int contentId = AddStream("q " + F(ptW) + " 0 0 " + F(ptH) + " 0 0 cm /Im0 Do Q");
+            AddPage(ptW, ptH, "/XObject << /Im0 " + imgId + " 0 R >>", contentId);
+        }
+
         public void AddJpegPage(byte[] jpeg, int pxW, int pxH)
         {
             FlushTextPage();
