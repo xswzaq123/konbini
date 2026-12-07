@@ -66,6 +66,7 @@ namespace Konbini
             { typeof(VideoToGifTool),        new[] { "2", "Make a looping GIF from a moment", "" } },
             { typeof(VerticalReframeTool),   new[] { "3", "Make them vertical for Shorts and Reels", "" } },
             { typeof(VideoUpscalerTool),     new[] { "4", "Enlarge low-resolution clips with AI", "" } },
+            { typeof(MergePdfTool),          new[] { "0", "Combine them into one PDF", "" } },
             { typeof(FileConverterTool),     new[] { "9", "Change their format", "" } },
         };
 
@@ -132,6 +133,9 @@ namespace Konbini
                     foreach (var t in new[] { typeof(VideoCompressorTool), typeof(VideoTrimmerTool), typeof(VideoToGifTool), typeof(VerticalReframeTool), typeof(VideoUpscalerTool) })
                     { var s = get(t); if (s != null) s.Files.Add(f); }
                 }
+                // Merge PDF accepts what FileDetector calls a PDF; it's only offered for two or more (below).
+                if (kind != null && kind.Category == Category.Pdf)
+                { var s = get(typeof(MergePdfTool)); if (s != null) s.Files.Add(f); }
                 if (convertible)
                 {
                     var s = get(typeof(FileConverterTool)); if (s != null) s.Files.Add(f);
@@ -140,7 +144,7 @@ namespace Konbini
                 if (!any) { a.Unsupported++; if (a.UnsupportedFiles.Count < 50) a.UnsupportedFiles.Add(f); }
             }
 
-            a.Suggestions = byTool.Values.Where(s => s.Files.Count > 0)
+            a.Suggestions = byTool.Values.Where(s => s.Files.Count > (s.Tool is MergePdfTool ? 1 : 0))
                 .OrderByDescending(s => s.Files.Count).ThenBy(s => s.Priority).ToList();
             return a;
         }

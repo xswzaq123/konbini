@@ -34,6 +34,7 @@ namespace Konbini
                 new VideoToGifTool(),
                 new VerticalReframeTool(),
                 new VideoUpscalerTool(),
+                new MergePdfTool(),
                 new FileConverterTool(),
             };
         }
@@ -400,6 +401,9 @@ namespace Konbini
         // Returns the result text for the "Result" column. Throw to report an error.
         public Func<string, string, string> Process; // (inputPath, outputPathWithoutExtension) => result
         public Action BeforeRun;
+        /// <summary>Many-to-one tools (Merge PDF): when set, a run calls this once with every file in list order instead of
+        /// Process per file. (files, outputPathWithoutExtension from the first file, setFilesDone) => status text.</summary>
+        public Func<string[], string, Action<int>, string> ProcessAll;
         // Which files the list accepts (images by default) and an optional per-file description for column 2.
         public Func<string, bool> Accept = ImageUtil.IsImage;
         public Func<string, string> Describe;
@@ -410,6 +414,53 @@ namespace Konbini
         private static bool CanDrop { get { return Thread.CurrentThread.GetApartmentState() == ApartmentState.STA; } }
         public string DetailsHeader { set { List.Columns[1].Text = value; List.Columns[1].Width = 200; List.Columns[1].Tag = 200; FitColumns(); } }
         public string[] Files { get { return files.ToArray(); } }
+        /// <summary>Files in the order shown in the list.</summary>
+        public string[] OrderedFiles { get { return List.Items.Cast<ListViewItem>().Select(i => (string)i.Tag).ToArray(); } }
+
+        /// <summary>Moves the selected files up (delta &lt; 0) or down in the list; returns false when nothing moved.</summary>
+        public bool MoveSelected(int delta)
+        {
+            if (Busy || List.SelectedItems.Count == 0 || delta == 0) return false;
+            var items = List.Items.Cast<ListViewItem>().ToList();
+            var sel = new HashSet<ListViewItem>(List.SelectedItems.Cast<ListViewItem>());
+            bool moved = false;
+            // Walk towards the direction of travel so a selected block keeps its order and stops at the edge.
+            for (int k = 0; k < items.Count; k++)
+            {
+                int i = delta < 0 ? k : items.Count - 1 - k, j = i + Math.Sign(delta);
+                if (!sel.Contains(items[i]) || j < 0 || j >= items.Count || sel.Contains(items[j])) continue;
+                var t = items[i]; items[i] = items[j]; items[j] = t; moved = true;
+            }
+            if (!moved) return false;
+            SetOrder(items, sel);
+            return true;
+        }
+
+        /// <summary>Sorts the list by file name (natural order, so "2" comes before "10").</summary>
+        public void SortByName()
+        {
+            if (Busy) return;
+            var items = List.Items.Cast<ListViewItem>().ToList();
+            items.Sort((a, b) => NaturalCompare(a.Text, b.Text));
+            SetOrder(items, new HashSet<ListViewItem>(List.SelectedItems.Cast<ListViewItem>()));
+        }
+
+        private void SetOrder(List<ListViewItem> items, HashSet<ListViewItem> selected)
+        {
+            // Re-adding is the reliable way to reorder: inserting in icon views doesn't move items visually.
+            List.BeginUpdate();
+            List.Items.Clear();
+            List.Items.AddRange(items.ToArray());
+            foreach (var it in items) it.Selected = selected.Contains(it);
+            List.EndUpdate();
+            var focus = items.FirstOrDefault(selected.Contains);
+            if (focus != null) focus.EnsureVisible();
+            RaiseItemsChanged();
+        }
+
+        [System.Runtime.InteropServices.DllImport("shlwapi.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern int StrCmpLogicalW(string a, string b);
+        public static int NaturalCompare(string a, string b) { return StrCmpLogicalW(a ?? "", b ?? ""); }
         public bool WarnOnEmptySuffix = true;
         private Button addFilesBtn;
         private string noun = "image";
@@ -966,8 +1017,10 @@ namespace Konbini
             status.Text = "Processing…";
             int ok = 0, fail = 0;
             var proc = Process;
+            var procAll = ProcessAll;
             lock (claimed) claimed.Clear();
             var sw = System.Diagnostics.Stopwatch.StartNew();
+            if (procAll != null) { RunAll(procAll, items, dir, sfx, sw); return; }
             new Thread(() =>
             {
                 // A few images at a time: big speedup on multi-core PCs without exhausting memory on huge photos.
@@ -1006,6 +1059,47 @@ namespace Konbini
                         status.Text = (stopped ? "Stopped: " : "Done: ") + ok + " succeeded" + (fail > 0 ? ", " + fail + " failed" : "") +
                                       " in " + (sw.ElapsedMilliseconds / 1000.0).ToString("0.0") + " s.";
                         if (RunCompleted != null) RunCompleted(ok, fail, stopped);
+                    }));
+                }
+                catch (InvalidOperationException) { }
+            }) { IsBackground = true }.Start();
+        }
+
+        // One output from every file (ProcessAll). Rows show what the tool reports; the status line shows the result.
+        private void RunAll(Func<string[], string, Action<int>, string> procAll, List<KeyValuePair<ListViewItem, string>> items, string dir, string sfx, System.Diagnostics.Stopwatch sw)
+        {
+            var paths = items.Select(kv => kv.Value).ToArray();
+            new Thread(() =>
+            {
+                string result = null, error = null; bool cancelled = false;
+                itemOutputs.Value = new List<string>();
+                try
+                {
+                    string first = paths[0];
+                    string baseOut = Path.Combine(dir ?? Path.GetDirectoryName(first), Path.GetFileNameWithoutExtension(first) + sfx);
+                    result = procAll(paths, baseOut, done =>
+                    {
+                        try { BeginInvoke((Action)(() => { progress.Value = Math.Min(progress.Maximum, done); if (RunProgress != null) RunProgress(progress.Value, progress.Maximum); })); }
+                        catch (InvalidOperationException) { }
+                    });
+                }
+                catch (OperationCanceledException) { cancelled = true; DeletePartial(); }
+                catch (OutOfMemoryException) { error = "not enough memory"; DeletePartial(); }
+                catch (Exception ex) { error = FriendlyError(ex); DeletePartial(); }
+                itemOutputs.Value = null;
+                Memory.ReleaseAfterRun();
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        SetBusy(false);
+                        lock (claimed) LastOutputs = claimed.Where(File.Exists).ToList();
+                        foreach (var kv in items) if (kv.Key.SubItems[3].Text == "Waiting…") kv.Key.SubItems[3].Text = cancelled ? "Cancelled" : error != null ? "Not merged" : "";
+                        if (cancelled && closeWhenStopped) { var form = FindForm(); if (form != null) form.Close(); return; }
+                        string secs = " in " + (sw.ElapsedMilliseconds / 1000.0).ToString("0.0") + " s.";
+                        status.Text = cancelled ? "Stopped." : error != null ? "Failed: " + error : "Done: " + result + secs;
+                        if (error != null) MessageBox.Show(this, error, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        if (RunCompleted != null) RunCompleted(error == null && !cancelled ? 1 : 0, error != null ? 1 : 0, cancelled);
                     }));
                 }
                 catch (InvalidOperationException) { }
