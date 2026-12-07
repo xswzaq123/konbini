@@ -14,7 +14,7 @@ namespace Konbini
         public Control CreateView()
         {
             var opts = new TableLayoutPanel { AutoSize = true, ColumnCount = 4 };
-            var mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+            var mode = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
             mode.Items.AddRange(new object[] { "Fit within (max size)", "Exact size", "Percentage" });
             mode.SelectedIndex = 0;
             var w = Ui.Num(1, 50000, 1920, 80);

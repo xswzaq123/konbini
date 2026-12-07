@@ -193,6 +193,23 @@ try {
     (Find-Ctl $form { param($x) $x -is [Windows.Forms.Button] -and $x.Text -like '*Settings' }).PerformClick(); Pump 100
     (& $radio 'Light').Checked = $true; Pump 200
     Check 'back to light' (-not $tType.GetField('IsDark').GetValue($null))
+    # Tools on/off: a turned-off tool leaves the sidebar and Home, and its built page is disposed
+    $views = $form.GetType().GetField('views', [Reflection.BindingFlags]'NonPublic,Instance').GetValue($form)
+    $navNames = { @($nav.Items | ForEach-Object { "$($_.Name)" }) }
+    $null = Open-Tool 'Colour Picker'
+    $cpKey = @($views.Keys | Where-Object { $_.Name -eq 'Colour Picker' })[0]; $cpView = $views[$cpKey]
+    Check 'colour picker page built' ($cpView -ne $null)
+    (Find-Ctl $form { param($x) $x -is [Windows.Forms.Button] -and $x.Text -like '*Settings' }).PerformClick(); Pump 200
+    (Find-Ctl $form { param($x) $x -is [Windows.Forms.CheckBox] -and $x.Name -eq 'tool:Colour Picker' }).Checked = $false; Pump 300
+    Check 'disabled tool saved' ((Get-Content $sFile) -contains 'disabledTools=Colour Picker')
+    Check 'disabled tool hidden from sidebar' (-not ((& $navNames) -contains 'Colour Picker'))
+    Check 'disabled tool page freed' (-not $views.ContainsKey($cpKey) -and $cpView.IsDisposed)
+    $homeTools = @($asm.GetType('Konbini.HomeTool').GetField('Tools').GetValue($null) | ForEach-Object { $_.Name })
+    Check 'disabled tool not on Home' (-not ($homeTools -contains 'Colour Picker') -and $homeTools -contains 'Icon Maker')
+    $sType.GetField('DisabledTools').GetValue($null).Clear(); $sType.GetMethod('Load').Invoke($null, @())
+    Check 'disabled tools reload' ($sType.GetField('DisabledTools').GetValue($null).Contains('Colour Picker'))
+    (Find-Ctl $form { param($x) $x -is [Windows.Forms.CheckBox] -and $x.Name -eq 'tool:Colour Picker' }).Checked = $true; Pump 300
+    Check 're-enabled tool back in sidebar' ((& $navNames) -contains 'Colour Picker')
 } finally {
     if ($backup) { [IO.File]::WriteAllBytes($sFile, $backup) } elseif (Test-Path $sFile) { Remove-Item $sFile }
 }

@@ -22,7 +22,7 @@ namespace Konbini
         public Control CreateView()
         {
             var opts = new TableLayoutPanel { AutoSize = true, ColumnCount = 3 };
-            Func<int, ComboBox> combo = w => new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = w };
+            Func<int, ComboBox> combo = w => new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = w };
 
             var template = combo(230);
             foreach (var t in VideoCompress.Templates) template.Items.Add(t);

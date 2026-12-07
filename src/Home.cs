@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -63,11 +63,15 @@ namespace Konbini
             { typeof(BackgroundRemoverTool), new[] { "3", "Cut out the subject", "Cut out" } },
             { typeof(ImageToPdfTool),        new[] { "4", "Put them in a PDF, one per page", "" } },
             { typeof(ExtractTextTool),       new[] { "5", "Copy out the text in them", "Get text" } },
+            { typeof(ThumbnailHelperTool),   new[] { "6", "Check one as a YouTube thumbnail", "" } },
+            { typeof(ColourPickerTool),      new[] { "7", "Pick colours and palettes from it", "" } },
+            { typeof(IconMakerTool),         new[] { "8", "Turn it into an app icon or favicon", "" } },
             { typeof(VideoCompressorTool),   new[] { "0", "Make them smaller to share", "" } },
             { typeof(VideoTrimmerTool),      new[] { "1", "Cut off the start or end", "" } },
             { typeof(VideoToGifTool),        new[] { "2", "Make a looping GIF from a moment", "" } },
             { typeof(VerticalReframeTool),   new[] { "3", "Make them vertical for Shorts and Reels", "" } },
             { typeof(VideoUpscalerTool),     new[] { "4", "Enlarge low-resolution clips with AI", "" } },
+            { typeof(AudioCleanupTool),      new[] { "5", "Fix the sound: level, noise and hum", "Clean up" } },
             { typeof(MergePdfTool),          new[] { "0", "Combine them into one PDF", "" } },
             { typeof(CompressPdfTool),       new[] { "1", "Make them smaller to share", "Compress" } },
             { typeof(FileConverterTool),     new[] { "9", "Change their format", "" } },
@@ -126,15 +130,21 @@ namespace Konbini
                 if (ImageUtil.IsImage(f))
                 {
                     a.Images++; any = true;
-                    foreach (var t in new[] { typeof(ImageCompressorTool), typeof(ImageResizerTool), typeof(ImageUpscalerTool), typeof(BackgroundRemoverTool), typeof(ImageToPdfTool), typeof(ExtractTextTool) })
+                    foreach (var t in new[] { typeof(ImageCompressorTool), typeof(ImageResizerTool), typeof(ImageUpscalerTool), typeof(BackgroundRemoverTool), typeof(ImageToPdfTool), typeof(ExtractTextTool), typeof(ThumbnailHelperTool), typeof(ColourPickerTool), typeof(IconMakerTool) })
                     { var s = get(t); if (s != null) s.Files.Add(f); }
                 }
                 // Video Compressor accepts what FileDetector calls video (its own Accept rule).
                 else if (kind != null && kind.Category == Category.Video)
                 {
                     a.Videos++; any = true;
-                    foreach (var t in new[] { typeof(VideoCompressorTool), typeof(VideoTrimmerTool), typeof(VideoToGifTool), typeof(VerticalReframeTool), typeof(VideoUpscalerTool) })
+                    foreach (var t in new[] { typeof(VideoCompressorTool), typeof(VideoTrimmerTool), typeof(VideoToGifTool), typeof(VerticalReframeTool), typeof(VideoUpscalerTool), typeof(AudioCleanupTool) })
                     { var s = get(t); if (s != null) s.Files.Add(f); }
+                }
+                // Audio Cleanup accepts what FileDetector calls audio (videos are added above).
+                else if (kind != null && kind.Category == Category.Audio)
+                {
+                    any = true; a.Others++;
+                    var s = get(typeof(AudioCleanupTool)); if (s != null) s.Files.Add(f);
                 }
                 // The PDF tools accept what FileDetector calls a PDF. Merge PDF is only offered for two or more (below).
                 if (kind != null && kind.Category == Category.Pdf)

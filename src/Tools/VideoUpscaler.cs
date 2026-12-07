@@ -24,7 +24,7 @@ namespace Konbini
         public Control CreateView()
         {
             var opts = new TableLayoutPanel { AutoSize = true, ColumnCount = 4 };
-            Func<int, ComboBox> combo = w => new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = w };
+            Func<int, ComboBox> combo = w => new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = w };
             var mode = combo(170); mode.Items.AddRange(new object[] { "AI: best quality", "Fast (classic)" });
             var scale = combo(80); scale.Items.AddRange(new object[] { "2×", "3×", "4×" });
             var codec = combo(170); codec.Items.AddRange(new object[] { "H.264 (most compatible)", "H.265 (smaller files)" });

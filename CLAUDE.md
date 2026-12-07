@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Merge PDF, Compress PDF, Image to PDF and Extract Text. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
+Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Audio Cleanup, Merge PDF, Compress PDF, Image to PDF, Extract Text, Thumbnail Helper, Colour Picker and Icon Maker. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
 
 ## Commands
 
@@ -51,6 +51,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Speed:** measured on an RTX 3050, about 200 ms per 384 px tile: 480p→2× ≈ 0.85 fps, 720p→2× ≈ 0.6 fps. "Preview a frame…" measures `MsPerTile` for time estimates and warns past 30 min.
 - **Tests:** `tests\videoupscale.ps1` (`-MTA`, `-cpu` optional). In test scripts, a progress callback passed from PowerShell must only be invoked on the calling thread: AI mode does that, but Fast mode reports from ffmpeg's output thread, so pass `$null` there.
 
+**Audio Cleanup** (`src\Video\AudioCleanup.cs`, `src\Tools\AudioCleanup.cs`):
+- **Filter chain** (`AudioCleanup.Chain`): high-pass 80 Hz (rumble), `bandreject` at 50/60 Hz and 3 harmonics (hum), `adeclick` (slow, voice preset only), `afftdn` with `tn=1` (noise floor tracked automatically, no noise sample), and a voice polish of `acompressor`, `deesser` and a presence EQ.
+- **Two-pass loudness:** pass 1 runs the chain plus `loudnorm` in measure mode through `Ffmpeg.RunCapture` (logs at info and returns the log tail with loudnorm's JSON). Pass 2 applies the measured values with `linear=true`. Targets: −14 (YouTube), −16 (podcast), −23 (broadcast), true peak −1.5. Near-silent input (below −70 LUFS) keeps its level.
+- **Output:** video is `-c:v copy` (bit-identical), and the sound is AAC 192k. MP4/MOV/M4V/MKV are kept; other video containers become MKV. Audio keeps WAV/FLAC/MP3/M4A; anything else becomes M4A.
+- **Preview:** `PreviewPcm` decodes 10 s (with 1 s of filter warm-up cut off) and plays it through `WaveOut`. Before/After/Stop; the newest request wins.
+- **Speed** for a 10-minute file: music 7 s, video 9 s, voice 34 s (adeclick).
+- **Tests:** `tests\audiocleanup.ps1`; `-speed` adds the timing.
+
 **Merge PDF** (`src\Convert\PdfMerge.cs`, `src\Tools\MergePdf.cs`):
 - **Pages are copied, not re-rendered.** `PdfReader` reads xref tables, xref streams (Flate plus PNG predictors), object streams and `/XRefStm` hybrids. If the xref is damaged it rebuilds the object table by scanning for `N G obj`. Encrypted files are refused with a message.
 - **Writing:** `MergeWriter` copies each picked page's reachable objects with a work queue (no recursion), renumbered, and streams them straight to the file. References to pages that weren't picked become `null`, so links don't drag in the rest of the source. Inherited `Resources`/`MediaBox`/`CropBox`/`Rotate` are copied onto each page. Optional bookmarks: one per file. Source bookmarks and forms aren't kept.
@@ -84,6 +92,37 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Output:** a `.txt` (UTF-8 with BOM) per file, or one `Extracted text.txt` via `ProcessAll`. Files with no text get no file. There's a text preview side pane with Copy, and an optional copy-to-clipboard when the run finishes.
 - **Home** offers one-click "Get text" for images and PDFs.
 - **Tests:** `tests\extracttext.ps1` (`-MTA`; skips if no OCR language is installed).
+
+**Thumbnail Helper** (`src\Thumbs\ThumbAnalyzer.cs`, `ThumbStyle.cs`, `ThumbIdeas.cs`, `ThumbMaker.cs`, `src\Tools\ThumbnailHelper.cs`): an idea generator, not a checker.
+- **Not a batch tool:** one image at a time. The view implements `IAcceptFiles`, which `MainForm.OpenToolWith` uses when a page has no `BatchImagePanel`.
+- **Analysis** works on a 1280×720 centre-cropped canvas: OCR word boxes (`Ocr.Words`), faces (`FaceDetector`), the subject from the embedded Lite background model, and readability at the 168×94 sidebar size. `Judge` scores it; the UI shows this only as a "Readability check".
+- **Looks** (`ThumbStyle`): a recipe (cut-out or not, subject placement, background mode, grade, text look, marks). `StyleLibrary.Genres` has 15 genre recipes; always create through `StyleLibrary.Make` (it stamps name and note). `StyleReader.Read` reads a look from an example thumbnail (subject from the Lite model, background, outline, colour stats, OCR text box and colours).
+- **Ideas** (`IdeaEngine`): `Batch` jitters looks from the pool and pairs them with hooks (`Hooks.From(title, text)`: template text from numbers and key words in the title; the user's own text in about half); `MoreLike` jitters one idea's look. `Render` grades (colour transfer towards an example, gain capped 0.6–1.6), builds the background (a coarse clean plate fills the subject's old place so a moved cut-out leaves no ghost), places the cut-out, then draws text (words never split; colour flips if it would vanish) and marks. Renders run in parallel, so copy `r.Canvas` only under `lock` (GDI+ bitmaps aren't thread-safe). About 250 ms per 8.
+- **Board:** New ideas makes 8 more; ideas marked Kept stay at the front. More like this inserts 4 right after the idea. Looks: Mix, one genre, or "Like my examples" (the picks, read once and cached in `refStyles`).
+- **Old versions** (`ThumbMaker.Make`) are no longer shown but are still tested; their helpers are shared with the engine.
+- **Preview** (`Card`) draws YouTube Home feed, Up next and big cards, dark or light, with the user's title, channel name and icon. The original is shown first. **Feed view** puts the chosen one at a random spot in a 3×3 grid. "Others" is made-up videos (`ThumbSamples`, drawn locally from a seed), the user's picks, or picks topped up with made-up ones.
+- **Picks** (`ThumbPicks`): the user's own images, or YouTube videos added by pasting links. **Approved exception to the download rules:** only on the user's click, only an 11-character video ID taken from the link, and only from two fixed HTTPS hosts: `i.ytimg.com` (maxresdefault, falling back to hqdefault) and `www.youtube.com/oembed` (title and channel; optional). The final host after redirects must match, and downloads are capped at 4 MB and must decode as an image. They're cached in `<data>\thumbnail-picks\` with `picks.txt`, so the feed works offline; Clear deletes only the cached `yt-*` files. `RootOverride` is the test switch; `tests\thumbhelper.ps1 -offline` skips the real download. **Export** scales to 1920×1080; JPEG steps down from quality 92 until it's under 2 MB.
+- **Card text** is drawn with `TextRenderer` (GDI ClearType) onto the opaque page colour; GDI+ `DrawString` looked blurry. Title, channel and theme changes redraw the card images in place (`RefreshCards`). Ctrl+V pastes a screenshot (saved to a temp folder deleted on close); the channel name and icon are remembered in the picks folder.
+- **Tests:** `tests\thumbhelper.ps1` (`-MTA`).
+
+**Colour Picker** (`src\Colours\ColourMath.cs`, `src\Tools\ColourPicker.cs`):
+- **Eyedropper** (`ScreenEyedropper.Pick`): hides the owner window (Opacity 0), freezes a screenshot of the virtual screen, and shows it full-screen with a magnifier. Click or Enter picks; Esc or right-click cancels; arrow keys move one pixel. The app isn't DPI-aware, so `Pick` switches its thread to per-monitor DPI awareness (`SetThreadDpiAwarenessContext`) while capturing and showing it, to get real pixels.
+- **Colour maths** (`ColourUtil`): parse hex/short hex/rgb()/hsl(), HSL/HSV, the copy formats, WCAG contrast and grade.
+- **Palettes** (`Palettes`): colour-wheel rules, a 50–900 scale, light and dark UI themes (the accent is nudged until it has 3:1 on the background), seeded random ideas ("New ideas" reseeds), and an image's main colours by k-means on a ≤96 px copy.
+- **Page:** values are clicked to copy; a strip colour is clicked to copy and double-clicked to use. `Swatch`/`PaletteStrip` paint their own colours, because `Theme.Apply` resets `BackColor`. The colour card sets its height from its body (as an AutoSize card it measured too tall), and the image card keeps at least 220 px, with the left column scrolling below that.
+- **Recent colours** go to `recent-colours.txt` in the data folder; `ColourPickerView.RootOverride` is the test switch.
+- **Tests:** `tests\colourpicker.ps1`.
+
+**Icon Maker** (`src\Icons\IconMaker.cs`, `src\Tools\IconMaker.cs`):
+- **Master first:** `MakeMaster` builds one 1024 px image: trim empty edges (`Content`: transparent, or flat corner colour), fit or fill, padding, optional background, then an antialiased alpha mask for Rounded/Circle (GDI+ clipping isn't antialiased). Letters mode draws 1–3 letters as a path at 62% of the box.
+- **Sizes** come from `Scale`: halving steps through premultiplied ARGB (no dark fringes on transparent edges), plus a light unsharp mask at 48 px and below.
+- **Output** (`WriteAll`) only goes into a new folder (`"<name> icons"`, then `" (2)"`…); it throws if the folder exists.
+  - `app.ico`: 16–256 px, PNG-compressed entries, written by hand.
+  - The favicon set: `favicon.ico` (16/32/48), 16/32 PNGs, an opaque 180 px apple-touch-icon, the 192/512 android icons, `site.webmanifest` and `favicon-snippet.html`.
+  - Optional PNGs from 16 to 1024 px.
+- **Preview** (`IconPreview`) draws each size at real pixels on light and dark, in browser tabs and on a taskbar; sizes are never drawn scaled. It warns when the picture is under 256 px.
+- **Layout:** the cards are sized from their bodies (`FitCard`), the same AutoSize fix as Colour Picker.
+- **Tests:** `tests\iconmaker.ps1`.
 
 **AI upscaler model:** `models\realesr-general-x4v3.onnx` is Real-ESRGAN (BSD-3), embedded into the exe by `build.ps1` and run through the in-box Windows ML (`Windows.AI.winmd`). It was generated once by `tools\export-model.py` in a throwaway Python virtual environment. The ONNX input is fixed at 464×464 (a 384-pixel tile plus a 40-pixel margin, wider than the model's 34-pixel receptive field so there are no seams). `TILE` in the script must match `Tile`/`Margin` in `src\Upscale\AiUpscaler.cs`.
 
@@ -187,6 +226,7 @@ The version lives in `src\AppInfo.cs` (`AppInfo.Version`) and in `installer\Setu
   3. `Converters.Convert(...)` sends the file to the matching handler: `ImageConv`, `PdfConv`, `MediaConv`, `DocReaders`/`DocWriters` (through the shared `Doc` model), `Tables`, `Subtitles` or `Archives`.
 
   To add a format, add detection in `FileKind.cs`, targets in `TargetsFor` and `ExtensionFor`, and a handler, then add a check to `tests\convert.ps1`.
+- **Turning tools off** (Settings → Tools): `Settings.DisabledTools` (tool names, saved as `disabledTools=a|b`), checked by `Settings.IsEnabled` (Home is always on). Turned-off tools are left out of the sidebar and `HomeTool.Tools`, `ShowTool`/`PanelFor`/`OpenToolWith` refuse them, and `MainForm.ApplyToolSettings` disposes a built page (unless it's busy) and compacts memory. Tested in `smoke.ps1`.
 - **Theming** (`src/Theme.cs`, `src/Settings.cs`):
   - `Theme.Apply(control)` walks the control tree and colours each control by its type and its `Tag` marker (`primary`, `muted`, `sidebar`, `toggle-on`, `toggle-off`). After building controls dynamically, call `Theme.Apply` on their container.
   - Dark mode also uses `SetWindowTheme` (`DarkMode_ItemsView`, `DarkMode_CFD`) and the DWM title-bar attributes.
@@ -195,6 +235,8 @@ The version lives in `src\AppInfo.cs` (`AppInfo.Version`) and in `installer\Setu
   - `NumBox` replaces `NumericUpDown`, which can't be themed dark. Its base constructor runs before `Inner` exists, so keep the null guards.
   - `Card`: a rounded panel with a small heading.
   - `SlimProgress`: a thin progress bar.
+- **Drop-downs:** always `new FlatCombo { ... }`, never a plain `ComboBox`. It paints its closed box itself (double-buffered, so no hover flicker) and its open list in theme colours, and keeps its natural height; never clip an input to fit a row.
+- **Text boxes:** `Theme.Apply` gives every `TextBox` Ctrl+Backspace / Ctrl+Delete word deletion (`Ui.WordDelete`). `Ui.Cue` sets placeholder text.
 
 ## Windows desktop requirements (from the user)
 

@@ -23,7 +23,7 @@ namespace Konbini
         public Control CreateView()
         {
             var opts = new TableLayoutPanel { AutoSize = true, ColumnCount = 4 };
-            Func<int, ComboBox> combo = w => new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = w };
+            Func<int, ComboBox> combo = w => new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = w };
             var format = combo(190); format.Items.AddRange(new object[] { "GIF (plays everywhere)", "WebP (smaller, sharper)" });
             var width = combo(150); width.Items.AddRange(new object[] { "320 px wide", "480 px wide", "640 px wide", "800 px wide", "Original size" });
             var fps = combo(90); fps.Items.AddRange(new object[] { "10 fps", "12 fps", "15 fps", "20 fps", "25 fps" });

@@ -15,13 +15,13 @@ namespace Konbini
         public Control CreateView()
         {
             var opts = new TableLayoutPanel { AutoSize = true, ColumnCount = 3 };
-            var model = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+            var model = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
             var recommended = BgModels.Recommended;
             foreach (var m in BgModels.All) model.Items.Add(m);
             model.Format += (s, e) => { var m = e.ListItem as BgModel; if (m != null) e.Value = m.Name + (m == recommended ? "  (recommended)" : ""); };
             model.SelectedItem = Settings.BgModel == "" ? recommended : BgModels.ById(Settings.BgModel);
             var modelInfo = Theme.MutedLabel(""); modelInfo.MaximumSize = new Size(390, 0); modelInfo.Margin = new Padding(3, 0, 3, 8);
-            var bgMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+            var bgMode = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
             bgMode.Items.AddRange(new object[] { "Transparent", "Solid colour", "Blurred original", "Image…", "Mask only" });
             bgMode.SelectedIndex = 0;
 
@@ -43,10 +43,10 @@ namespace Konbini
             extra.Controls.AddRange(new Control[] { colorRow, blurRow, imgRow });
 
             var refine = new CheckBox { Text = "Refine edges (hair, fur)", Checked = true, AutoSize = true };
-            var precision = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+            var precision = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
             precision.Items.AddRange(new object[] { "Automatic", "Fast (graphics card)", "Full precision" });
             precision.SelectedIndex = 0;
-            var fmt = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
+            var fmt = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
             fmt.Items.AddRange(new object[] { "PNG", "JPEG" });
             fmt.SelectedIndex = 0;
             var hint = Theme.MutedLabel("Transparent and mask results are always saved as PNG.");

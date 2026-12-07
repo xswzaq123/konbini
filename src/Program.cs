@@ -27,6 +27,7 @@ namespace Konbini
         private readonly ListBox nav;
         private readonly TextBox search;
         private readonly Button settingsBtn;
+        private readonly Panel settingsRule;
         private readonly Dictionary<ITool, Control> views = new Dictionary<ITool, Control>();
         private Control settingsView;
         private Panel sidebar, searchBox;
@@ -43,7 +44,7 @@ namespace Konbini
             var brand = new Label { Text = "◆ Konbini", Dock = DockStyle.Top, Height = 46, ForeColor = Color.White,
                 Font = new Font("Segoe UI Semibold", 14f), Padding = new Padding(2, 0, 0, 0), Cursor = Cursors.Hand };
             brand.Click += delegate { GoHome(); };
-            HomeTool.Tools = tools;
+            HomeTool.Tools = tools.Where(Settings.IsEnabled).ToList();
             HomeTool.Open = OpenToolWith;
             HomeTool.PanelFor = PanelFor;
             // Borderless search field inside a padded "pill" so it doesn't get the harsh system border.
@@ -61,6 +62,9 @@ namespace Konbini
             nav = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None,
                 DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 34, IntegralHeight = false };
             nav.DrawItem += DrawNavItem;
+            // With many tools the list scrolls; give its scrollbar the dark style in dark mode (it follows recolouring).
+            nav.BackColorChanged += delegate { Theme.NativeTheme(nav, Theme.IsDark ? "DarkMode_Explorer" : null); };
+            Theme.NativeTheme(nav, Theme.IsDark ? "DarkMode_Explorer" : null);
             nav.SelectedIndexChanged += delegate
             {
                 if (reverting) return;
@@ -74,6 +78,11 @@ namespace Konbini
             settingsBtn.FlatAppearance.BorderSize = 0;
             settingsBtn.Click += delegate { if (content.Controls.Count == 0 || content.Controls[0] != settingsView) { if (!BlockedByRun()) ShowSettings(); } };
             sidebar.Controls.Add(nav); sidebar.Controls.Add(gap); sidebar.Controls.Add(search); sidebar.Controls.Add(brand);
+            // A divider and some space so Settings doesn't read as one more tool in the list
+            settingsRule = new Panel { Dock = DockStyle.Bottom, Height = 1 };
+            sidebar.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 6, BackColor = Color.Transparent });
+            sidebar.Controls.Add(settingsRule);
+            sidebar.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 8, BackColor = Color.Transparent });
             sidebar.Controls.Add(settingsBtn);
 
             content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 18, 24, 18) };
@@ -88,7 +97,26 @@ namespace Konbini
             Settings.Changed += OnSettingsChanged;
         }
 
-        private void OnSettingsChanged(object s, EventArgs e) { ApplyTheme(); }
+        private void OnSettingsChanged(object s, EventArgs e) { ApplyTheme(); ApplyToolSettings(); }
+
+        /// <summary>Turned-off tools leave the sidebar and Home, and a page already built for one is disposed, so it
+        /// holds no memory, thumbnails or workers. Turning one back on builds it fresh the next time it's opened.</summary>
+        private void ApplyToolSettings()
+        {
+            HomeTool.Tools = tools.Where(Settings.IsEnabled).ToList();
+            bool freed = false;
+            foreach (var t in views.Keys.Where(t => !Settings.IsEnabled(t)).ToList())
+            {
+                var view = views[t];
+                if (view.Parent != null) continue; // on screen (can't happen from Settings, but never pull a page from under the user)
+                if (Descendants(view).OfType<BatchImagePanel>().Any(p => p.Busy)) continue;
+                views.Remove(t);
+                view.Dispose();
+                freed = true;
+            }
+            Populate();
+            if (freed) BeginInvoke((Action)Memory.CompactInBackground);
+        }
 
         private void ApplyTheme()
         {
@@ -100,6 +128,7 @@ namespace Konbini
             settingsBtn.ForeColor = Theme.SidebarText;
             settingsBtn.BackColor = settingsView != null && settingsView.Parent != null ? Theme.SidebarSel : Theme.Sidebar;
             settingsBtn.FlatAppearance.MouseOverBackColor = Theme.SidebarSel;
+            settingsRule.BackColor = Theme.SidebarSel;
             nav.Invalidate(); searchBox.Invalidate();
             Theme.Apply(content);
             // Cached pages that aren't on screen right now need recolouring too.
@@ -118,7 +147,7 @@ namespace Konbini
             nav.BeginUpdate();
             nav.Items.Clear();
             if (q == "" || "home".IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) nav.Items.Add(home);
-            foreach (var g in tools.Where(t => q == "" || (t.Name + " " + t.Category + " " + t.Description)
+            foreach (var g in tools.Where(t => Settings.IsEnabled(t)).Where(t => q == "" || (t.Name + " " + t.Category + " " + t.Description)
                          .IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).GroupBy(t => t.Category).OrderBy(g => g.Key))
             {
                 nav.Items.Add(g.Key.ToUpperInvariant());
@@ -181,6 +210,7 @@ namespace Konbini
 
         private void ShowTool(ITool tool)
         {
+            if (!Settings.IsEnabled(tool)) return;
             Control view;
             if (!views.TryGetValue(tool, out view))
             {
@@ -214,6 +244,7 @@ namespace Konbini
         /// run simple actions in place, so they use exactly the tool's own processing and current settings.</summary>
         private BatchImagePanel PanelFor(ITool tool)
         {
+            if (!Settings.IsEnabled(tool)) return null;
             Control view;
             if (!views.TryGetValue(tool, out view))
             {
@@ -228,12 +259,14 @@ namespace Konbini
         /// <summary>From the Home page: open a tool with the dropped files already in its batch.</summary>
         private void OpenToolWith(ITool tool, IList<string> files)
         {
+            if (!Settings.IsEnabled(tool)) return;
             if (currentTool != tool && currentTool != null && currentTool != home && BlockedByRun()) return;
             SelectInNav(tool);
             Control view;
             if (files.Count == 0 || !views.TryGetValue(tool, out view)) return;
             var panel = Descendants(view).OfType<BatchImagePanel>().FirstOrDefault();
             if (panel != null) panel.AddFiles(files);
+            else { var acc = Descendants(view).OfType<IAcceptFiles>().FirstOrDefault(); if (acc != null) acc.AddFiles(files); }
         }
 
         // A running batch keeps its page: switching away would hide its progress and (below) clear its list.
@@ -384,11 +417,46 @@ namespace Konbini
                 new[] { "Large", "Medium", "Maximized", "Remember last size" },
                 Settings.WindowSize, v => Settings.WindowSize = v));
 
+            stack.Controls.Add(ToolsCard());
             stack.Controls.Add(Components());
 
             var path = Theme.MutedLabel("Konbini " + AppInfo.Version + (AppInfo.Portable ? " (portable — data is kept next to Konbini.exe)" : "") + "\nSettings file: " + Settings.FilePath);
             path.Margin = new Padding(3, 12, 3, 3);
             stack.Controls.Add(path);
+        }
+
+        // One checkbox per tool, grouped like the sidebar. Saved at once.
+        private static Card ToolsCard()
+        {
+            var box = new Card { Title = "Tools", AutoSize = true, Margin = new Padding(0, 0, 0, 14), MinimumSize = new Size(460, 0) };
+            var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+            var note = Theme.MutedLabel("Turned-off tools are hidden from the sidebar and Home, and use no memory or CPU: their page isn't built, or is freed.");
+            note.MaximumSize = new Size(560, 0); note.Margin = new Padding(0, 2, 0, 6);
+            flow.Controls.Add(note);
+            var grid = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Margin = Padding.Empty };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            int col = 0, row = 0;
+            foreach (var g in ToolRegistry.All().GroupBy(t => t.Category).OrderBy(g => g.Key))
+            {
+                var group = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 4, 28, 8) };
+                group.Controls.Add(new Label { Text = g.Key, AutoSize = true, Font = Theme.Bold, Margin = new Padding(0, 0, 0, 2) });
+                foreach (var t in g.OrderBy(t => t.Name))
+                {
+                    string name = t.Name;
+                    var cb = new CheckBox { Text = name, AutoSize = true, Checked = !Settings.DisabledTools.Contains(name), Margin = new Padding(0, 1, 0, 1), Name = "tool:" + name };
+                    cb.CheckedChanged += delegate
+                    {
+                        if (cb.Checked) Settings.DisabledTools.Remove(name); else Settings.DisabledTools.Add(name);
+                        Settings.Save();
+                    };
+                    group.Controls.Add(cb);
+                }
+                grid.Controls.Add(group, col, row);
+                if (++col == 2) { col = 0; row++; }
+            }
+            flow.Controls.Add(grid);
+            box.Controls.Add(flow);
+            return box;
         }
 
         // Dependencies: small ones are built in; large ones are downloaded on first use (or here).

@@ -21,10 +21,10 @@ namespace Konbini
             var sort = Theme.SecondaryButton("Sort by name");
             var orderRow = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = true };
             orderRow.Controls.AddRange(new Control[] { up, down, sort });
-            var size = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
+            var size = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
             size.Items.AddRange(new object[] { "A4", "US Letter", "Same shape as each image" });
             size.SelectedIndex = System.Globalization.RegionInfo.CurrentRegion.IsMetric ? 0 : 1;
-            var margin = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
+            var margin = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
             margin.Items.AddRange(new object[] { "None", "Small (¼ inch)", "Normal (½ inch)" });
             margin.SelectedIndex = 1;
             var combine = new CheckBox { Text = "Combine into one PDF (off: one PDF per image)", Checked = true, AutoSize = true };

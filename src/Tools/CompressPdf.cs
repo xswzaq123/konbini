@@ -24,7 +24,7 @@ namespace Konbini
         public Control CreateView()
         {
             var opts = new TableLayoutPanel { AutoSize = true, ColumnCount = 2 };
-            var level = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
+            var level = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
             level.Items.AddRange(new object[] { "Light (best quality)", "Recommended", "Strong (smallest, keeps text)", "Maximum (pages become images)" });
             level.SelectedIndex = 1;
             var hint = Theme.MutedLabel(Hints[1]); hint.MaximumSize = new Size(420, 0);

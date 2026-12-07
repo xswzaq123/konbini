@@ -24,7 +24,7 @@ namespace Konbini
         {
             var opts = new TableLayoutPanel { AutoSize = true, ColumnCount = 2 };
             var langs = Ocr.Languages();
-            var lang = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+            var lang = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
             foreach (var l in langs) lang.Items.Add(l);
             if (lang.Items.Count > 0) lang.SelectedIndex = 0;
             var langHint = Theme.MutedLabel(langs.Count == 0

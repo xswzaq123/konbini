@@ -39,7 +39,7 @@ namespace Konbini
                 rowsHost.Height = Math.Min(rows.PreferredSize.Height, 118);
             };
 
-            var quality = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+            var quality = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
             quality.Items.AddRange(new object[] { "High (larger files)", "Medium", "Low (smallest files)" });
             quality.SelectedIndex = 0;
             opts.Controls.Add(Ui.L("Quality:"), 0, 1); opts.Controls.Add(quality, 1, 1);
@@ -94,7 +94,7 @@ namespace Konbini
                     }
                     else
                     {
-                        var combo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 146, Tag = kind.Id };
+                        var combo = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 146, Tag = kind.Id };
                         combo.Items.AddRange(targets.Cast<object>().ToArray());
                         string prev;
                         int idx = choice.TryGetValue(kind.Id, out prev) ? targets.FindIndex(t => t.Id == prev) : -1;

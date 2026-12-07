@@ -139,7 +139,9 @@ namespace Konbini
             else if (c is TextBox)
             {
                 c.BackColor = Input; c.ForeColor = Text;
-                ((TextBox)c).BorderStyle = BorderStyle.FixedSingle;
+                // A framed input (Ui.Frame) draws its own border around a borderless box.
+                ((TextBox)c).BorderStyle = c.Parent is FramedInput ? BorderStyle.None : BorderStyle.FixedSingle;
+                Ui.WordDelete((TextBox)c);
                 NativeTheme(c, IsDark ? "DarkMode_CFD" : null);
             }
             else if (c is NumBox)
@@ -153,7 +155,7 @@ namespace Konbini
             {
                 var cbx = (ComboBox)c;
                 // Light: native look (has a visible border). Dark: flat so our colours are used.
-                cbx.FlatStyle = IsDark ? FlatStyle.Flat : FlatStyle.Standard;
+                cbx.FlatStyle = IsDark || cbx is FlatCombo ? FlatStyle.Flat : FlatStyle.Standard;
                 c.BackColor = Input; c.ForeColor = Text;
                 NativeTheme(c, IsDark ? "DarkMode_CFD" : null);
             }
@@ -279,6 +281,91 @@ namespace Konbini
     }
 
     // Thin rounded progress bar in the accent colour.
+    /// <summary>A borderless TextBox centred in a panel that draws the border, so the input can be any height
+    /// (a plain single-line TextBox is always exactly one line tall). Made by Ui.Frame.</summary>
+    public class FramedInput : Panel
+    {
+        public readonly TextBox Box;
+        public FramedInput(TextBox box)
+        {
+            Box = box;
+            DoubleBuffered = true; ResizeRedraw = true;
+            Width = box.Width; Margin = box.Margin; Dock = box.Dock;
+            box.Dock = DockStyle.None; box.Margin = Padding.Empty; box.BorderStyle = BorderStyle.None;
+            Controls.Add(box);
+            box.GotFocus += delegate { Invalidate(); };
+            box.LostFocus += delegate { Invalidate(); };
+            Click += delegate { box.Focus(); };
+            Cursor = Cursors.IBeam;
+        }
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            int pad = Math.Max(4, Box.Height / 4);
+            Box.SetBounds(pad, Math.Max(0, (Height - Box.Height) / 2), Math.Max(10, Width - 2 * pad), Box.Height);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Box.BackColor = Theme.Input;
+            using (var b = new SolidBrush(Theme.Input)) e.Graphics.FillRectangle(b, ClientRectangle);
+            using (var p = new Pen(Box.Focused ? Theme.Accent : Theme.Border)) e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        }
+    }
+
+    /// <summary>A drop-down list whose closed box is painted entirely here, double-buffered: background, selected
+    /// text, chevron and a 1 px border matching FramedInput. Nothing native is drawn over or clipped, so it doesn't
+    /// flicker on hover, and its size comes only from Width and ItemHeight. The open list uses DrawItem as usual.</summary>
+    public class FlatCombo : ComboBox
+    {
+        private bool hover;
+
+        public FlatCombo()
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList;
+            DrawMode = DrawMode.OwnerDrawFixed;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            var r = ClientRectangle;
+            Color bg = Theme.Input, fg = Enabled ? Theme.Text : Theme.Muted;
+            using (var b = new SolidBrush(bg)) g.FillRectangle(b, r);
+            int arrowW = Math.Max(16, Height * 3 / 4);
+            string text = SelectedIndex >= 0 ? GetItemText(SelectedItem) : Text;
+            TextRenderer.DrawText(g, text, Font, new Rectangle(6, 0, Math.Max(0, Width - arrowW - 8), Height), fg, bg,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            float cx = Width - arrowW / 2f - 2, cy = Height / 2f, rr = Math.Max(3f, Height / 8f);
+            using (var p = new Pen(hover || DroppedDown ? Theme.Text : Theme.Muted, 1.6f))
+                g.DrawLines(p, new[] { new PointF(cx - rr, cy - rr / 2), new PointF(cx, cy + rr / 2), new PointF(cx + rr, cy - rr / 2) });
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
+            Color border = Focused || DroppedDown ? Theme.Accent : hover ? Theme.Muted : Theme.Border;
+            using (var p = new Pen(border)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        }
+
+        // Items in the open list, in the theme's colours.
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            bool sel = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
+            Color bg = sel ? Theme.Selected : Theme.Input, fg = sel ? Theme.SelectedText : Theme.Text;
+            using (var b = new SolidBrush(bg)) e.Graphics.FillRectangle(b, e.Bounds);
+            if (e.Index >= 0)
+                TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, new Rectangle(e.Bounds.X + 3, e.Bounds.Y, e.Bounds.Width - 4, e.Bounds.Height), fg, bg,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            base.OnDrawItem(e);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); if (!hover) { hover = true; Invalidate(); } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover) { hover = false; Invalidate(); } }
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+        protected override void OnDropDown(EventArgs e) { base.OnDropDown(e); Invalidate(); }
+        protected override void OnDropDownClosed(EventArgs e) { base.OnDropDownClosed(e); Invalidate(); }
+        protected override void OnSelectedIndexChanged(EventArgs e) { base.OnSelectedIndexChanged(e); Invalidate(); }
+    }
+
     public class SlimProgress : Control
     {
         private int max = 100, val;
