@@ -326,7 +326,7 @@ namespace Konbini
         {
             if (source != null) source.Dispose();
             source = bmp; sourcePath = path;
-            var o = sourceBox.Image; sourceBox.Image = new Bitmap(bmp); if (o != null) o.Dispose();
+            var o = sourceBox.Image; sourceBox.Image = ImageUtil.Shrunk(bmp, 256); if (o != null) o.Dispose();
             sourceLabel.Text = name + " · " + bmp.Width + "×" + bmp.Height;
             if (lettersBox.Text.Length > 0) lettersBox.Text = "";
             if (string.IsNullOrWhiteSpace(siteName.Text) && path != null) siteName.Text = Path.GetFileNameWithoutExtension(path);

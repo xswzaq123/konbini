@@ -72,6 +72,22 @@ namespace Konbini
             }
         }
 
+        /// <summary>A copy no bigger than max on its long side, for on-screen previews (a full-size copy of a 4K
+        /// picture costs 37 MB that a small picture box never shows).</summary>
+        public static Bitmap Shrunk(Image src, int max)
+        {
+            double k = Math.Min(1.0, max / (double)Math.Max(src.Width, src.Height));
+            int w = Math.Max(1, (int)Math.Round(src.Width * k)), h = Math.Max(1, (int)Math.Round(src.Height * k));
+            var b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(b))
+            {
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                g.DrawImage(src, 0, 0, w, h);
+            }
+            return b;
+        }
+
         // Thumbnail for non-image files: a file card coloured by type, with the extension on it.
         public static Bitmap IconThumb(string path, int box)
         {

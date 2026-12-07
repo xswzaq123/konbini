@@ -406,7 +406,7 @@ namespace Konbini
         {
             if (image != null) image.Dispose();
             image = bmp;
-            var old = picture.Image; picture.Image = new Bitmap(bmp); if (old != null) old.Dispose();
+            var old = picture.Image; picture.Image = ImageUtil.Shrunk(bmp, 1024); if (old != null) old.Dispose();
             imagePalette = Palettes.FromImage(bmp, 6);
             imageHint.Text = name + " · " + bmp.Width + "×" + bmp.Height + ". Click it to pick a colour.";
             // Start from the most vivid of its main colours, not a dark or grey background.

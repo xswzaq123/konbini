@@ -547,7 +547,7 @@ namespace Konbini
 
         private void ShowReport()
         {
-            var old = original.Image; original.Image = new Bitmap(report.Canvas); if (old != null) old.Dispose();
+            var old = original.Image; original.Image = ImageUtil.Shrunk(report.Canvas, 640); if (old != null) old.Dispose();
             fileLabel.Text = Path.GetFileName(report.Path) + " · " + report.SourceW + "×" + report.SourceH + " · " + ImageUtil.FormatBytes(report.FileBytes) +
                 (report.Words.Count > 0 ? "\nText found: \"" + report.Text + "\"" : "");
             scoreLabel.Text = report.Score + " / 100";
