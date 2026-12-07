@@ -24,6 +24,9 @@ namespace Konbini
         /// <summary>Tools the user turned off, by name. They're hidden, never built, and their page is freed.</summary>
         public static readonly HashSet<string> DisabledTools = new HashSet<string>(StringComparer.Ordinal);
 
+        /// <summary>Favourite tools by name, in the order the user arranged them. Shown in their own sidebar group.</summary>
+        public static readonly List<string> FavoriteTools = new List<string>();
+
         public static bool IsEnabled(ITool t) { return t is HomeTool || !DisabledTools.Contains(t.Name); }
 
         public static event EventHandler Changed;
@@ -46,6 +49,7 @@ namespace Konbini
                     else if (k == "bgModel" && System.Text.RegularExpressions.Regex.IsMatch(v, "^[a-z]{1,16}$")) BgModel = v;
                     else if (k == "windowSize" && (v == SizeLarge || v == SizeMedium || v == SizeMaximized || v == SizeRemember)) WindowSize = v;
                     else if (k == "lastMaximized") LastMaximized = v == "1";
+                    else if (k == "favoriteTools") { FavoriteTools.Clear(); foreach (var n in v.Split('|')) { var t = n.Trim(); if (t.Length > 0 && !FavoriteTools.Contains(t)) FavoriteTools.Add(t); } }
                     else if (k == "disabledTools") { DisabledTools.Clear(); foreach (var n in v.Split('|')) if (n.Trim().Length > 0) DisabledTools.Add(n.Trim()); }
                     else if (k == "lastBounds")
                     {
@@ -65,7 +69,8 @@ namespace Konbini
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
                 File.WriteAllLines(FilePath, new[] { "theme=" + ThemeMode, "defaultView=" + DefaultView, "windowSize=" + WindowSize, "bgModel=" + BgModel,
                     "lastBounds=" + LastBounds.X + "," + LastBounds.Y + "," + LastBounds.Width + "," + LastBounds.Height,
-                    "lastMaximized=" + (LastMaximized ? "1" : "0"), "disabledTools=" + string.Join("|", DisabledTools.OrderBy(n => n).ToArray()) });
+                    "lastMaximized=" + (LastMaximized ? "1" : "0"), "disabledTools=" + string.Join("|", DisabledTools.OrderBy(n => n).ToArray()),
+                    "favoriteTools=" + string.Join("|", FavoriteTools.ToArray()) });
             }
             catch { }
             Theme.Refresh();

@@ -62,6 +62,7 @@ namespace Konbini
             nav = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None,
                 DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 34, IntegralHeight = false };
             nav.DrawItem += DrawNavItem;
+            HookFavorites();
             // With many tools the list scrolls; give its scrollbar the dark style in dark mode (it follows recolouring).
             nav.BackColorChanged += delegate { Theme.NativeTheme(nav, Theme.IsDark ? "DarkMode_Explorer" : null); };
             Theme.NativeTheme(nav, Theme.IsDark ? "DarkMode_Explorer" : null);
@@ -147,14 +148,135 @@ namespace Konbini
             nav.BeginUpdate();
             nav.Items.Clear();
             if (q == "" || "home".IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) nav.Items.Add(home);
-            foreach (var g in tools.Where(t => Settings.IsEnabled(t)).Where(t => q == "" || (t.Name + " " + t.Category + " " + t.Description)
-                         .IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).GroupBy(t => t.Category).OrderBy(g => g.Key))
+            Func<ITool, bool> match = t => Settings.IsEnabled(t) && (q == "" || (t.Name + " " + t.Category + " " + t.Description)
+                         .IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0);
+            // Favourites first, in the user's order; they're moved out of their category so each tool is listed once.
+            var favs = Settings.FavoriteTools.Select(n => tools.FirstOrDefault(t => t.Name == n)).Where(t => t != null && match(t)).ToList();
+            if (favs.Count > 0) { nav.Items.Add(FavHeader); foreach (var t in favs) nav.Items.Add(t); }
+            foreach (var g in tools.Where(t => match(t) && !favs.Contains(t)).GroupBy(t => t.Category).OrderBy(g => g.Key))
             {
                 nav.Items.Add(g.Key.ToUpperInvariant());
                 foreach (var t in g.OrderBy(t => t.Name)) nav.Items.Add(t);
             }
             nav.EndUpdate();
             if (sel != null && nav.Items.Contains(sel)) nav.SelectedItem = sel;
+        }
+
+        private const string FavHeader = "★  FAVOURITES";
+
+        private static bool IsFavorite(ITool t) { return t != null && Settings.FavoriteTools.Contains(t.Name); }
+
+        private void SetFavorite(ITool t, bool on)
+        {
+            if (t == null || t is HomeTool || IsFavorite(t) == on) return;
+            if (on) Settings.FavoriteTools.Add(t.Name); else Settings.FavoriteTools.Remove(t.Name);
+            Settings.Save(); // Changed -> Populate
+        }
+
+        /// <summary>Moves a favourite to another place among the favourites (index in the saved list).</summary>
+        private void MoveFavorite(ITool t, int to)
+        {
+            int from = Settings.FavoriteTools.IndexOf(t.Name);
+            if (from < 0) return;
+            to = Math.Max(0, Math.Min(Settings.FavoriteTools.Count - 1, to));
+            if (to == from) return;
+            Settings.FavoriteTools.RemoveAt(from);
+            Settings.FavoriteTools.Insert(to, t.Name);
+            Settings.Save();
+        }
+
+        // Right-click: favourite on/off and moving; Alt+Up/Down moves the selected favourite; drag reorders favourites.
+        private void HookFavorites()
+        {
+            var menu = Theme.Menu();
+            ITool target = null;
+            var add = new ToolStripMenuItem("Add to favourites");
+            var remove = new ToolStripMenuItem("Remove from favourites");
+            var up = new ToolStripMenuItem("Move up") { ShortcutKeyDisplayString = "Alt+Up" };
+            var down = new ToolStripMenuItem("Move down") { ShortcutKeyDisplayString = "Alt+Down" };
+            var sep = new ToolStripSeparator();
+            menu.Items.AddRange(new ToolStripItem[] { add, remove, sep, up, down });
+            add.Click += delegate { SetFavorite(target, true); };
+            remove.Click += delegate { SetFavorite(target, false); };
+            up.Click += delegate { MoveFavorite(target, Settings.FavoriteTools.IndexOf(target.Name) - 1); };
+            down.Click += delegate { MoveFavorite(target, Settings.FavoriteTools.IndexOf(target.Name) + 1); };
+            nav.MouseUp += (s, e) =>
+            {
+                if (e.Button != MouseButtons.Right) return;
+                int i = nav.IndexFromPoint(e.Location);
+                target = i >= 0 && i < nav.Items.Count ? nav.Items[i] as ITool : null;
+                if (target == null || target is HomeTool) return;
+                bool fav = IsFavorite(target);
+                int at = Settings.FavoriteTools.IndexOf(target.Name);
+                add.Visible = !fav; remove.Visible = sep.Visible = up.Visible = down.Visible = fav;
+                up.Enabled = at > 0; down.Enabled = fav && at < Settings.FavoriteTools.Count - 1;
+                menu.Show(nav, e.Location);
+            };
+            nav.KeyDown += (s, e) =>
+            {
+                var t = nav.SelectedItem as ITool;
+                if (!e.Alt || !IsFavorite(t) || (e.KeyCode != Keys.Up && e.KeyCode != Keys.Down)) return;
+                e.Handled = e.SuppressKeyPress = true;
+                MoveFavorite(t, Settings.FavoriteTools.IndexOf(t.Name) + (e.KeyCode == Keys.Up ? -1 : 1));
+            };
+
+            // Drag a favourite up or down to reorder. DoDragDrop captures the mouse, so the list doesn't switch pages mid-drag.
+            nav.AllowDrop = true;
+            Point downAt = Point.Empty; ITool dragging = null;
+            nav.MouseDown += (s, e) =>
+            {
+                int i = e.Button == MouseButtons.Left ? nav.IndexFromPoint(e.Location) : -1;
+                dragging = i >= 0 && IsFavorite(nav.Items[i] as ITool) ? (ITool)nav.Items[i] : null;
+                downAt = e.Location;
+            };
+            nav.MouseMove += (s, e) =>
+            {
+                if (dragging == null || e.Button != MouseButtons.Left) return;
+                if (Math.Abs(e.Y - downAt.Y) < SystemInformation.DragSize.Height) return;
+                var t = dragging; dragging = null;
+                nav.DoDragDrop(t, DragDropEffects.Move);
+                dropLine = -1; nav.Invalidate();
+            };
+            nav.DragOver += (s, e) =>
+            {
+                var t = e.Data.GetData(typeof(ITool).FullName) as ITool ?? DraggedTool(e.Data);
+                int slot = t == null ? -1 : FavSlot(nav.PointToClient(new Point(e.X, e.Y)));
+                e.Effect = slot >= 0 ? DragDropEffects.Move : DragDropEffects.None;
+                if (slot != dropLine) { dropLine = slot; nav.Invalidate(); }
+            };
+            nav.DragLeave += delegate { dropLine = -1; nav.Invalidate(); };
+            nav.DragDrop += (s, e) =>
+            {
+                var t = DraggedTool(e.Data);
+                int slot = FavSlot(nav.PointToClient(new Point(e.X, e.Y)));
+                dropLine = -1; nav.Invalidate();
+                if (t == null || slot < 0) return;
+                int from = Settings.FavoriteTools.IndexOf(t.Name);
+                MoveFavorite(t, slot > from ? slot - 1 : slot);
+            };
+        }
+
+        private int dropLine = -1; // insertion slot among the shown favourites while dragging, or -1
+
+        private static ITool DraggedTool(IDataObject d)
+        {
+            foreach (var f in d.GetFormats()) { var t = d.GetData(f) as ITool; if (t != null) return t; }
+            return null;
+        }
+
+        /// <summary>The insertion slot (0..count, in saved-list positions) for a point over the favourites group, or -1.</summary>
+        private int FavSlot(Point p)
+        {
+            int head = nav.Items.IndexOf(FavHeader);
+            if (head < 0) return -1;
+            int last = head;
+            while (last + 1 < nav.Items.Count && IsFavorite(nav.Items[last + 1] as ITool)) last++;
+            if (last == head) return -1;
+            int top = nav.GetItemRectangle(head + 1).Top, bottom = nav.GetItemRectangle(last).Bottom;
+            if (p.Y < top - nav.ItemHeight / 2 || p.Y > bottom + nav.ItemHeight / 2) return -1;
+            int row = Math.Max(head + 1, Math.Min(last + 1, head + 1 + (int)Math.Round((p.Y - top) / (double)nav.ItemHeight)));
+            // Map the visible row to the saved list (search can hide some favourites)
+            return row > last ? Settings.FavoriteTools.IndexOf(((ITool)nav.Items[last]).Name) + 1 : Settings.FavoriteTools.IndexOf(((ITool)nav.Items[row]).Name);
         }
 
         private int FirstToolIndex()
@@ -190,6 +312,13 @@ namespace Konbini
                 TextRenderer.DrawText(e.Graphics, tool == home ? "⌂  Home" : tool.Name, tool == home ? Theme.Bold : Theme.Body,
                     new Rectangle(e.Bounds.X + 14, e.Bounds.Y, e.Bounds.Width - 14, e.Bounds.Height),
                     selected ? Color.White : Theme.SidebarText, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+            }
+            if (dropLine >= 0 && tool != null && IsFavorite(tool))
+            {
+                int at = Settings.FavoriteTools.IndexOf(tool.Name);
+                bool lastShown = e.Index + 1 >= nav.Items.Count || !IsFavorite(nav.Items[e.Index + 1] as ITool);
+                int y = at == dropLine ? e.Bounds.Top : lastShown && dropLine > at ? e.Bounds.Bottom - 2 : -1;
+                if (y >= 0) using (var a = new SolidBrush(Theme.Accent)) e.Graphics.FillRectangle(a, e.Bounds.X + 8, y, e.Bounds.Width - 16, 2);
             }
         }
 
@@ -430,7 +559,7 @@ namespace Konbini
         {
             var box = new Card { Title = "Tools", AutoSize = true, Margin = new Padding(0, 0, 0, 14), MinimumSize = new Size(460, 0) };
             var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-            var note = Theme.MutedLabel("Turned-off tools are hidden from the sidebar and Home, and use no memory or CPU: their page isn't built, or is freed.");
+            var note = Theme.MutedLabel("Turned-off tools are hidden from the sidebar and Home, and use no memory or CPU: their page isn't built, or is freed. Right-click a tool in the sidebar to add it to Favourites at the top; drag favourites (or use Alt+Up/Down) to arrange them.");
             note.MaximumSize = new Size(560, 0); note.Margin = new Padding(0, 2, 0, 6);
             flow.Controls.Add(note);
             var grid = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Margin = Padding.Empty };

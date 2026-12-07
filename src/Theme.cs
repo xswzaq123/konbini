@@ -81,6 +81,31 @@ namespace Konbini
             return b;
         }
 
+        /// <summary>A right-click menu in theme colours (the default renderer is always light).</summary>
+        public static ContextMenuStrip Menu()
+        {
+            var m = new ContextMenuStrip { ShowImageMargin = false, Font = Body, Renderer = new MenuRenderer() };
+            m.Opening += delegate { m.BackColor = Card; foreach (ToolStripItem i in m.Items) i.ForeColor = i.Enabled ? Text : Muted; };
+            return m;
+        }
+
+        private class MenuRenderer : ToolStripRenderer
+        {
+            protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+            { using (var b = new SolidBrush(Card)) e.Graphics.FillRectangle(b, e.AffectedBounds); }
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+            { using (var p = new Pen(Border)) e.Graphics.DrawRectangle(p, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1); }
+            protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+            {
+                if (!e.Item.Selected || !e.Item.Enabled) return;
+                using (var b = new SolidBrush(Hover)) e.Graphics.FillRectangle(b, 2, 0, e.Item.Width - 4, e.Item.Height);
+            }
+            protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+            { e.TextColor = e.Item.Enabled ? Text : Muted; base.OnRenderItemText(e); }
+            protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+            { using (var p = new Pen(Border)) e.Graphics.DrawLine(p, 4, e.Item.Height / 2, e.Item.Width - 4, e.Item.Height / 2); }
+        }
+
         public static Label MutedLabel(string text)
         {
             return new Label { Text = text, AutoSize = true, ForeColor = Muted, Tag = MutedTag };

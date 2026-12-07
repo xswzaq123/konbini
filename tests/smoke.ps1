@@ -195,7 +195,7 @@ try {
     Check 'back to light' (-not $tType.GetField('IsDark').GetValue($null))
     # Tools on/off: a turned-off tool leaves the sidebar and Home, and its built page is disposed
     $views = $form.GetType().GetField('views', [Reflection.BindingFlags]'NonPublic,Instance').GetValue($form)
-    $navNames = { @($nav.Items | ForEach-Object { "$($_.Name)" }) }
+    $navNames = { @($nav.Items | ForEach-Object { if ($_ -is [string]) { $_ } else { "$($_.Name)" } }) }
     $null = Open-Tool 'Colour Picker'
     $cpKey = @($views.Keys | Where-Object { $_.Name -eq 'Colour Picker' })[0]; $cpView = $views[$cpKey]
     Check 'colour picker page built' ($cpView -ne $null)
@@ -210,6 +210,23 @@ try {
     Check 'disabled tools reload' ($sType.GetField('DisabledTools').GetValue($null).Contains('Colour Picker'))
     (Find-Ctl $form { param($x) $x -is [Windows.Forms.CheckBox] -and $x.Name -eq 'tool:Colour Picker' }).Checked = $true; Pump 300
     Check 're-enabled tool back in sidebar' ((& $navNames) -contains 'Colour Picker')
+    # Favourites: own group at the top in the user's order, moved out of their category, saved and reloaded
+    $favs = $sType.GetField('FavoriteTools').GetValue($null)
+    $setFav = $form.GetType().GetMethod('SetFavorite', [Reflection.BindingFlags]'NonPublic,Instance')
+    $moveFav = $form.GetType().GetMethod('MoveFavorite', [Reflection.BindingFlags]'NonPublic,Instance')
+    $tool = { param($n) @($form.GetType().GetField('tools', [Reflection.BindingFlags]'NonPublic,Instance').GetValue($form) | Where-Object { $_.Name -eq $n })[0].psobject.BaseObject }
+    $setFav.Invoke($form, @((& $tool 'Merge PDF'), $true)); $setFav.Invoke($form, @((& $tool 'Icon Maker'), $true)); Pump 200
+    $n = & $navNames
+    Check 'favourites group first' ($n[1] -like '*FAVOURITES' -and $n[2] -eq 'Merge PDF' -and $n[3] -eq 'Icon Maker') ($n[0..4] -join ', ')
+    Check 'favourite listed once' (@($n | Where-Object { $_ -eq 'Icon Maker' }).Count -eq 1)
+    $moveFav.Invoke($form, @((& $tool 'Icon Maker'), 0)); Pump 200
+    $n = & $navNames
+    Check 'favourites reorder' ($n[2] -eq 'Icon Maker' -and $n[3] -eq 'Merge PDF') ($n[0..4] -join ', ')
+    Check 'favourites saved in order' ((Get-Content $sFile) -contains 'favoriteTools=Icon Maker|Merge PDF')
+    $favs.Clear(); $sType.GetMethod('Load').Invoke($null, @())
+    Check 'favourites reload' (($favs -join '|') -eq 'Icon Maker|Merge PDF')
+    $setFav.Invoke($form, @((& $tool 'Icon Maker'), $false)); $setFav.Invoke($form, @((& $tool 'Merge PDF'), $false)); Pump 200
+    Check 'no favourites, no group' (-not ((& $navNames) | Where-Object { $_ -like '*FAVOURITES' }))
 } finally {
     if ($backup) { [IO.File]::WriteAllBytes($sFile, $backup) } elseif (Test-Path $sFile) { Remove-Item $sFile }
 }
