@@ -164,6 +164,27 @@ namespace Konbini
 
         private const string FavHeader = "★  FAVOURITES";
 
+        // One soft colour per category, used sparingly: the group's dot and header tint, and the selected tool's bar.
+        // The sidebar is dark in both themes, so these are picked for a dark background.
+        private static readonly Color FavColour = Color.FromArgb(251, 191, 36);
+        private static Color CategoryColour(string category)
+        {
+            switch ((category ?? "").ToUpperInvariant())
+            {
+                case "AUDIO": return Color.FromArgb(245, 165, 36);   // amber
+                case "FILES": return Color.FromArgb(148, 163, 184);  // slate
+                case "IMAGES": return Color.FromArgb(52, 211, 153);  // green
+                case "PDF": return Color.FromArgb(248, 113, 113);    // red
+                case "VIDEO": return Color.FromArgb(167, 139, 250);  // violet
+                default: return Theme.Accent;
+            }
+        }
+
+        private static Color Blend(Color a, Color b, double t)
+        {
+            return Color.FromArgb((int)(a.R * t + b.R * (1 - t)), (int)(a.G * t + b.G * (1 - t)), (int)(a.B * t + b.B * (1 - t)));
+        }
+
         private static bool IsFavorite(ITool t) { return t != null && Settings.FavoriteTools.Contains(t.Name); }
 
         private void SetFavorite(ITool t, bool on)
@@ -302,13 +323,25 @@ namespace Konbini
             }
             if (tool == null)
             {
-                TextRenderer.DrawText(e.Graphics, (string)item, HeaderFont,
-                    new Rectangle(e.Bounds.X + 4, e.Bounds.Y + 10, e.Bounds.Width, e.Bounds.Height - 10),
-                    Theme.SidebarMuted, TextFormatFlags.Left);
+                string head = (string)item;
+                bool fav = head == FavHeader;
+                Color cat = fav ? FavColour : CategoryColour(head);
+                // A faint divider above every group but the first keeps the groups apart without boxes
+                if (e.Index > 0 && !(nav.Items[e.Index - 1] is HomeTool))
+                    using (var line = new Pen(Theme.SidebarSel)) e.Graphics.DrawLine(line, e.Bounds.X + 4, e.Bounds.Y + 3, e.Bounds.Right - 8, e.Bounds.Y + 3);
+                var text = new Rectangle(e.Bounds.X + 4, e.Bounds.Y + 10, e.Bounds.Width, e.Bounds.Height - 10);
+                if (!fav)
+                {
+                    e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    using (var dot = new SolidBrush(cat)) e.Graphics.FillEllipse(dot, e.Bounds.X + 5, e.Bounds.Y + 10 + (HeaderFont.Height - 6) / 2, 6, 6);
+                    text.X += 12;
+                }
+                TextRenderer.DrawText(e.Graphics, head, HeaderFont, text, Blend(cat, Theme.SidebarMuted, fav ? 0.75 : 0.5), TextFormatFlags.Left);
             }
             else
             {
-                if (selected) using (var a = new SolidBrush(Theme.Accent)) e.Graphics.FillRectangle(a, e.Bounds.X, e.Bounds.Y + 6, 3, e.Bounds.Height - 12);
+                Color cat = tool == home ? Theme.Accent : CategoryColour(tool.Category);
+                if (selected) using (var a = new SolidBrush(cat)) e.Graphics.FillRectangle(a, e.Bounds.X, e.Bounds.Y + 6, 3, e.Bounds.Height - 12);
                 TextRenderer.DrawText(e.Graphics, tool == home ? "⌂  Home" : tool.Name, tool == home ? Theme.Bold : Theme.Body,
                     new Rectangle(e.Bounds.X + 14, e.Bounds.Y, e.Bounds.Width - 14, e.Bounds.Height),
                     selected ? Color.White : Theme.SidebarText, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
