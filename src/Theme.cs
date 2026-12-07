@@ -245,6 +245,8 @@ namespace Konbini
             }
             var sc = c as ScrollableControl;
             if (sc != null && sc.AutoScroll) ScrollbarTheme(sc);
+            var tb = c as TextBoxBase;
+            if (tb != null && tb.Multiline) ScrollbarTheme(tb);
             foreach (Control child in c.Controls) Apply(child, c is ListView ? c.BackColor : childBg);
         }
 
