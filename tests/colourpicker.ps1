@@ -108,10 +108,20 @@ $v2.Dispose()
 # Eyedropper: Enter picks the pixel under the pointer; the owner window comes back.
 $TE = $asm.GetType('Konbini.ScreenEyedropper')
 $timer = New-Object Windows.Forms.Timer; $timer.Interval = 400
-$timer.add_Tick({ foreach ($f in [Windows.Forms.Application]::OpenForms) { if ($f.GetType().Name -eq 'ScreenEyedropper') { $timer.Stop(); $TE.GetMethod('OnKeyDown', $NPI).Invoke($f, [object[]]@((New-Object Windows.Forms.KeyEventArgs ([Windows.Forms.Keys]::Enter)))) } } })
+# Tick handlers run inside WinForms: any error there pops a dialog on screen, so catch everything, and always close
+# the full-screen eyedropper so it can never be left covering the screen.
+$script:tickError = $null
+$timer.add_Tick({
+  foreach ($f in @([Windows.Forms.Application]::OpenForms)) {
+    if ($f.GetType().Name -ne 'ScreenEyedropper') { continue }
+    $timer.Stop()
+    try { $TE.GetMethod('OnKeyDown', $NPI).Invoke($f, [object[]]@([Windows.Forms.KeyEventArgs]::new([Windows.Forms.Keys]::Enter).psobject.BaseObject)) }
+    catch { $script:tickError = $_.Exception.InnerException; $f.Close() }
+  }
+})
 $timer.Start()
 $picked = $TE.GetMethod('Pick').Invoke($null, [object[]]@($form.psobject.BaseObject)); $timer.Dispose()
-Check 'eyedropper picks a colour' ($null -ne $picked) "$(if ($picked) { Hex $picked })"
+Check 'eyedropper picks a colour' ($null -ne $picked -and $null -eq $script:tickError) "$(if ($picked) { Hex $picked })"
 Check 'window shown again after picking' ($form.Opacity -eq 1) ''
 $form.Close(); $form.Dispose()
 $TV.GetField('RootOverride').SetValue($null, $null)
