@@ -1119,6 +1119,10 @@ namespace Konbini
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
         private static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
 
+        /// <summary>Wraps a TextBox so it can be as tall as the buttons beside it. Add the returned control to the layout
+        /// instead of the box; the box keeps its events and text.</summary>
+        public static FramedInput Frame(TextBox tb) { return new FramedInput(tb); }
+
         /// <summary>Grey placeholder text shown while the box is empty.</summary>
         public static void Cue(TextBox tb, string cue)
         {

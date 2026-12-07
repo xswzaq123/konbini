@@ -93,7 +93,7 @@ namespace Konbini
             makeBtn = Theme.PrimaryButton("Make versions");
             var textHint = Theme.MutedLabel("1–4 words work best, e.g. \"I QUIT\" or \"$5 vs $500\". Leave empty if the picture already has its text.");
             textHint.MaximumSize = new Size(380, 0); textHint.UseMnemonic = false;
-            textBody.Controls.Add(textBox, 0, 0); textBody.Controls.Add(makeBtn, 1, 0);
+            textBody.Controls.Add(Ui.Frame(textBox), 0, 0); textBody.Controls.Add(makeBtn, 1, 0);
             textBody.Controls.Add(textHint, 0, 1); textBody.SetColumnSpan(textHint, 2);
             textCard.Controls.Add(textBody);
             left.Controls.Add(textCard, 0, 1);
@@ -122,19 +122,22 @@ namespace Konbini
             feedPick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
             shuffleBtn = Theme.SecondaryButton("Shuffle");
             
+            // Owner-drawn before they're added: switching later recreates the handle, which reorders a FlowLayoutPanel.
+            foreach (var cb in new[] { viewMode, feedPick }) { cb.DrawMode = DrawMode.OwnerDrawFixed; cb.DrawItem += DrawComboItem; }
             bar.Controls.AddRange(new Control[] { Ui.L("Preview as:"), viewMode, darkMode, status });
             right.Controls.Add(bar, 0, 0);
             var bar2 = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6), WrapContents = true };
             titleBox = new TextBox { Width = 250, MaxLength = 100, Margin = new Padding(3, 4, 10, 0) };
             channelBox = new TextBox { Width = 120, MaxLength = 40, Margin = new Padding(3, 4, 10, 0) };
             iconBtn = Theme.SecondaryButton("Icon…");
-            feedSource = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
+            feedSource = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 175 };
             feedSource.Items.AddRange(new object[] { "Made-up videos", "My picks", "My picks + made-up" });
             feedSource.SelectedIndex = 0;
             sourceLabel = Ui.L("Others:"); sourceLabel.Margin = new Padding(8, 7, 4, 0);
             addLinksBtn = Theme.SecondaryButton("Add links…"); addImagesBtn = Theme.SecondaryButton("Add images…"); clearPicksBtn = Theme.SecondaryButton("Clear picks");
             exportFeedBtn = Theme.PrimaryButton("Export this one…");
-            bar2.Controls.AddRange(new Control[] { Ui.L("Video title:"), titleBox, Ui.L("Channel:"), channelBox, iconBtn, feedLabel, feedPick, sourceLabel, feedSource, shuffleBtn, exportFeedBtn, addLinksBtn, addImagesBtn, clearPicksBtn });
+            feedSource.DrawMode = DrawMode.OwnerDrawFixed; feedSource.DrawItem += DrawComboItem;
+            bar2.Controls.AddRange(new Control[] { Ui.L("Video title:"), Ui.Frame(titleBox), Ui.L("Channel:"), Ui.Frame(channelBox), iconBtn, feedLabel, feedPick, sourceLabel, feedSource, shuffleBtn, exportFeedBtn, addLinksBtn, addImagesBtn, clearPicksBtn });
             feedControls = new Control[] { feedLabel, feedPick, sourceLabel, feedSource, shuffleBtn, exportFeedBtn, addLinksBtn, addImagesBtn, clearPicksBtn };
             bar2.SetFlowBreak(shuffleBtn, true);
             exportFeedBtn.Click += delegate
@@ -187,6 +190,8 @@ namespace Konbini
                 DragDrop += (s, e) => { var f = e.Data.GetData(DataFormats.FileDrop) as string[]; if (f != null) AddFiles(f); };
             }
             Theme.Apply(this);
+            rowOrders.Add(viewMode.Parent.Controls.Cast<Control>().ToArray());
+            rowOrders.Add(titleBox.Parent.Parent.Controls.Cast<Control>().ToArray());
             inlineButtons = new Button[] { makeBtn, iconBtn, shuffleBtn, exportFeedBtn, addLinksBtn, addImagesBtn, clearPicksBtn };
             inputs = new Control[] { textBox, titleBox, channelBox, viewMode, feedPick, feedSource };
             FitHeights();
@@ -274,20 +279,59 @@ namespace Konbini
 
         private Button[] inlineButtons = new Button[0];
         private Control[] inputs = new Control[0];
+        private List<Control[]> rowOrders = new List<Control[]>();
 
         /// <summary>Buttons that sit on a row with text boxes and drop-downs get the same height and top edge, so each row
         /// lines up. Measured, not hard-coded, so it holds at every DPI scale.</summary>
+        static void DrawComboItem(object sender, DrawItemEventArgs e)
+        {
+            var cb = (ComboBox)sender;
+            bool sel = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
+            Color bg = sel ? Theme.Selected : Theme.Input, fg = sel ? Theme.SelectedText : Theme.Text;
+            using (var b = new SolidBrush(bg)) e.Graphics.FillRectangle(b, e.Bounds);
+            if (e.Index >= 0)
+                TextRenderer.DrawText(e.Graphics, cb.GetItemText(cb.Items[e.Index]), cb.Font, new Rectangle(e.Bounds.X + 3, e.Bounds.Y, e.Bounds.Width - 4, e.Bounds.Height), fg, bg,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        }
+
         private void FitHeights()
         {
-            int h = Math.Max(titleBox.PreferredHeight, viewMode.Height);
-            foreach (var c in inputs) c.Margin = new Padding(c.Margin.Left, 3, c.Margin.Right, 3);
+            // One line of text plus room above and below, so descenders (g, y, p) are never clipped.
+            int line = TextRenderer.MeasureText("Ag", Theme.Body).Height;
+            int h = line + Math.Max(10, line * 2 / 3);
+            foreach (var c in inputs)
+            {
+                var ctl = c is TextBox && c.Parent is FramedInput ? c.Parent : c;
+                ctl.Margin = new Padding(ctl.Margin.Left, 3, ctl.Margin.Right, 3);
+                if (ctl is FramedInput) ctl.Height = h;
+                var cb = c as ComboBox;
+                // A drop-down's height is its item height plus its frame, and only an owner-drawn one lets us set that.
+                if (cb != null)
+                {
+                    cb.ItemHeight = Math.Max(1, h - 6);
+                }
+            }
             foreach (var b in inlineButtons)
             {
                 b.Padding = new Padding(b.Padding.Left, 0, b.Padding.Right, 0);
                 b.MinimumSize = new Size(0, h); b.MaximumSize = new Size(0, h);
                 b.Margin = new Padding(b.Margin.Left, 3, b.Margin.Right, 3);
             }
-            textBox.Margin = new Padding(0, 3, 6, 3);
+            textBox.Parent.Margin = new Padding(0, 3, 6, 3);
+            // Labels beside them: vertically centred on the row.
+            foreach (Control row in new Control[] { titleBox.Parent.Parent, viewMode.Parent })
+                foreach (Control c in row.Controls)
+                    if (c is Label || c is CheckBox) c.Margin = new Padding(c.Margin.Left, 3 + (h - c.PreferredSize.Height) / 2, c.Margin.Right, 0);
+            FixOrder();
+        }
+
+        // An owner-drawn drop-down's window is created (or recreated) out of order, which moves it within its
+        // FlowLayoutPanel: put each row back in the order it was built.
+        private void FixOrder()
+        {
+            foreach (var row in rowOrders)
+                for (int i = 0; i < row.Length; i++)
+                    if (row[i].Parent != null && row[i].Parent.Controls.GetChildIndex(row[i]) != i) row[i].Parent.Controls.SetChildIndex(row[i], i);
         }
 
         public void AddFiles(IList<string> files)
@@ -466,6 +510,7 @@ namespace Konbini
         {
             bool feed = viewMode.SelectedIndex == 3;
             foreach (var c in feedControls) c.Visible = feed;
+            FixOrder();
             if (feedSource != null && feedSource.Parent != null) { feedSource.Parent.PerformLayout(); if (feedSource.Parent.Parent != null) feedSource.Parent.Parent.PerformLayout(); }
             tiles.SuspendLayout();
             ClearTiles();

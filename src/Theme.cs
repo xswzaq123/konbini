@@ -139,7 +139,8 @@ namespace Konbini
             else if (c is TextBox)
             {
                 c.BackColor = Input; c.ForeColor = Text;
-                ((TextBox)c).BorderStyle = BorderStyle.FixedSingle;
+                // A framed input (Ui.Frame) draws its own border around a borderless box.
+                ((TextBox)c).BorderStyle = c.Parent is FramedInput ? BorderStyle.None : BorderStyle.FixedSingle;
                 Ui.WordDelete((TextBox)c);
                 NativeTheme(c, IsDark ? "DarkMode_CFD" : null);
             }
@@ -280,6 +281,37 @@ namespace Konbini
     }
 
     // Thin rounded progress bar in the accent colour.
+    /// <summary>A borderless TextBox centred in a panel that draws the border, so the input can be any height
+    /// (a plain single-line TextBox is always exactly one line tall). Made by Ui.Frame.</summary>
+    public class FramedInput : Panel
+    {
+        public readonly TextBox Box;
+        public FramedInput(TextBox box)
+        {
+            Box = box;
+            DoubleBuffered = true; ResizeRedraw = true;
+            Width = box.Width; Margin = box.Margin; Dock = box.Dock;
+            box.Dock = DockStyle.None; box.Margin = Padding.Empty; box.BorderStyle = BorderStyle.None;
+            Controls.Add(box);
+            box.GotFocus += delegate { Invalidate(); };
+            box.LostFocus += delegate { Invalidate(); };
+            Click += delegate { box.Focus(); };
+            Cursor = Cursors.IBeam;
+        }
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            int pad = Math.Max(4, Box.Height / 4);
+            Box.SetBounds(pad, Math.Max(0, (Height - Box.Height) / 2), Math.Max(10, Width - 2 * pad), Box.Height);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Box.BackColor = Theme.Input;
+            using (var b = new SolidBrush(Theme.Input)) e.Graphics.FillRectangle(b, ClientRectangle);
+            using (var p = new Pen(Box.Focused ? Theme.Accent : Theme.Border)) e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        }
+    }
+
     public class SlimProgress : Control
     {
         private int max = 100, val;
