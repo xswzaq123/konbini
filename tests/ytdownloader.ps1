@@ -82,6 +82,12 @@ try {
     $link.Text = "https://youtu.be/$zoo"; $view.GetInfo()
     Check 'page shows the video' (WaitFor { -not $view.Busy -and $V.GetField('saveCard', $bf).GetValue($view).Visible } 60000) $V.GetField('title', $bf).GetValue($view).Text
     Check 'thumbnail shown' ($V.GetField('thumb', $bf).GetValue($view).Image -ne $null)
+    $view.SaveThumbnail()
+    Check 'thumbnail saved at full size' (WaitFor { -not $view.Busy } 30000) $V.GetField('status', $bf).GetValue($view).Text
+    $tj = @(Get-ChildItem -LiteralPath $T -Filter '* thumbnail.jpg')
+    $ti = if ($tj.Count) { [Drawing.Image]::FromFile($tj[0].FullName) }
+    Check 'thumbnail is the largest one' ($ti -ne $null -and $ti.Width -ge 480) "$($ti.Width)x$($ti.Height)"
+    if ($ti) { $ti.Dispose() }
     for ($i = 0; $i -lt $qual.Items.Count; $i++) { if ($qual.Items[$i].Height -eq 0) { $qual.SelectedIndex = $i } }
     $view.StartDownload(); Pump 200
     Check 'busy while downloading' $view.Busy

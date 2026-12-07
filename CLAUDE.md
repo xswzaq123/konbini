@@ -64,6 +64,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Approved exception to the download rules:** on the user's click, yt-dlp fetches the video from YouTube's servers. Only an 11-character ID from a youtube.com/youtu.be link (`YtDlp.VideoId`) reaches the command line, after `--`, as a rebuilt `watch?v=` URL. Always pass `--ignore-config --no-plugin-dirs --no-cache-dir --no-playlist`.
 - **Formats:** MP4 up to the picked height (`bv*[height<=H]+ba`, sorted to prefer H.264/AAC, merged by the downloaded ffmpeg), or MP3 (`-x`). It downloads into a temp folder, then moves the file into the chosen folder under a new name (`Unique`), so nothing is overwritten.
 - **Page** (`YtDownloaderView`, implements `IBusy` so the busy guard covers it): Get video → thumbnail (via `ThumbPicks.FetchThumbnail`, i.ytimg.com only), title, qualities with sizes → Download/Cancel/Show in folder. No Home suggestion, since it takes links, not files.
+- **Save thumbnail** (`SaveThumbnail`): the largest thumbnail from i.ytimg.com via `ThumbPicks.FetchThumbnailBytes` (maxresdefault → sddefault → hqdefault; a 120×90 reply is YouTube's "none" placeholder), saved as the original JPEG bytes, named `<title> thumbnail.jpg` through `Unique`. It doesn't use yt-dlp, so it isn't affected by YouTube's rate limits on yt-dlp.
 - **Rate limits:** too many requests make YouTube answer 429 / "confirm you're not a bot"; `Friendly` says to wait. Don't hammer it in tests.
 - **Tests:** `tests\ytdownloader.ps1` (`-offline` for link parsing and error wording only).
 

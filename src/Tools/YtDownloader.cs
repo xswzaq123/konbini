@@ -21,7 +21,7 @@ namespace Konbini
     public class YtDownloaderView : UserControl, IBusy
     {
         private readonly TextBox link;
-        private readonly Button infoBtn, downloadBtn, cancelBtn, openBtn, folderBtn;
+        private readonly Button infoBtn, downloadBtn, cancelBtn, openBtn, folderBtn, thumbBtn;
         private readonly PictureBox thumb;
         private readonly Label title, meta, folderLabel, status;
         private readonly ComboBox quality;
@@ -95,7 +95,8 @@ namespace Konbini
             downloadBtn = Theme.PrimaryButton("Download");
             cancelBtn = Theme.SecondaryButton("Cancel"); cancelBtn.Visible = false;
             openBtn = Theme.SecondaryButton("Show in folder"); openBtn.Visible = false;
-            foreach (var b in new[] { downloadBtn, cancelBtn, openBtn }) { b.Margin = new Padding(0, 0, 8, 0); buttons.Controls.Add(b); }
+            thumbBtn = Theme.SecondaryButton("Save thumbnail");
+            foreach (var b in new[] { downloadBtn, thumbBtn, cancelBtn, openBtn }) { b.Margin = new Padding(0, 0, 8, 0); buttons.Controls.Add(b); }
             sg.Controls.Add(buttons, 0, sg.RowCount); sg.SetColumnSpan(buttons, 2); sg.RowCount++;
             bar = new SlimProgress { Dock = DockStyle.Fill, Margin = new Padding(0, 10, 0, 0) };
             sg.Controls.Add(bar, 0, sg.RowCount); sg.SetColumnSpan(bar, 2); sg.RowCount++;
@@ -115,6 +116,7 @@ namespace Konbini
             downloadBtn.Click += delegate { StartDownload(); };
             cancelBtn.Click += delegate { cancel = true; status.Text = "Stopping…"; };
             openBtn.Click += delegate { if (lastFile != null && File.Exists(lastFile)) System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + lastFile + "\""); };
+            thumbBtn.Click += delegate { SaveThumbnail(); };
             folderBtn.Click += delegate
             {
                 using (var d = new FolderBrowserDialog { SelectedPath = folder, Description = "Save downloads to" })
@@ -172,7 +174,7 @@ namespace Konbini
             foreach (var q in got.Qualities) quality.Items.Add(q);
             // Default: 1080p if there is one, otherwise the best below it
             int pick = got.Qualities.FindIndex(q => q.Height > 0 && q.Height <= 1080);
-            quality.SelectedIndex = pick >= 0 ? pick : 0;
+            if (quality.Items.Count > 0) quality.SelectedIndex = pick >= 0 ? pick : 0;
             videoCard.Visible = saveCard.Visible = true;
             openBtn.Visible = false; bar.Value = 0;
             status.Text = "";
@@ -227,6 +229,47 @@ namespace Konbini
             });
         }
 
+        /// <summary>Saves the largest thumbnail as the original JPEG from i.ytimg.com (no yt-dlp, no re-encoding).</summary>
+        public void SaveThumbnail()
+        {
+            if (Busy || info == null) return;
+            try { Directory.CreateDirectory(folder); }
+            catch (Exception ex) { status.Text = "Can't save to " + folder + ": " + ex.Message; return; }
+            string id = info.Id, dest = folder, name = SafeName(info.Title) + " thumbnail.jpg";
+            int my = ++job;
+            SetBusy(true, false);
+            status.Text = "Getting the thumbnail…";
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string saved = null, error = null; int w = 0, h = 0;
+                try
+                {
+                    var data = Konbini.Thumbs.ThumbPicks.FetchThumbnailBytes(id);
+                    if (data == null) throw new IOException("This video has no thumbnail.");
+                    using (var ms = new MemoryStream(data)) using (var img = Image.FromStream(ms)) { w = img.Width; h = img.Height; }
+                    saved = YtDlp.Unique(Path.Combine(dest, name));
+                    File.WriteAllBytes(saved, data);
+                }
+                catch (Exception ex) { error = ex.Message; }
+                OnUi(() =>
+                {
+                    SetBusy(false, false);
+                    if (my != job) return;
+                    if (error != null) { status.Text = error; return; }
+                    lastFile = saved; openBtn.Visible = true;
+                    status.Text = "Saved " + Path.GetFileName(saved) + " (" + w + "×" + h + ").";
+                }, null);
+            });
+        }
+
+        static string SafeName(string s)
+        {
+            foreach (char c in Path.GetInvalidFileNameChars()) s = (s ?? "").Replace(c, '_');
+            s = s.Trim().TrimEnd('.');
+            if (s.Length > 120) s = s.Substring(0, 120).Trim();
+            return s.Length > 0 ? s : "YouTube video";
+        }
+
         void SetBusy(bool busy, bool downloading)
         {
             Busy = busy;
@@ -234,7 +277,7 @@ namespace Konbini
             downloadBtn.Visible = !busy || !downloading;
             downloadBtn.Enabled = !busy;
             cancelBtn.Visible = busy && downloading;
-            quality.Enabled = folderBtn.Enabled = !busy;
+            quality.Enabled = folderBtn.Enabled = thumbBtn.Enabled = !busy;
             if (busy && downloading) Theme.Apply(saveCard);
         }
 

@@ -105,11 +105,21 @@ namespace Konbini.Thumbs
         /// <summary>The video's thumbnail from i.ytimg.com (same fixed host and checks as picks), not cached. For the YouTube Downloader.</summary>
         public static Bitmap FetchThumbnail(string id)
         {
+            var data = FetchThumbnailBytes(id);
+            return data == null ? null : LoadImage(data);
+        }
+
+        /// <summary>The largest thumbnail YouTube has for the video, as the original JPEG bytes (not re-encoded):
+        /// maxresdefault (1280x720), then sddefault (640x480), then hqdefault (480x360). Null if none exists.</summary>
+        public static byte[] FetchThumbnailBytes(string id)
+        {
             if (!BareId.IsMatch(id ?? "")) throw new ArgumentException("Not a YouTube video ID.");
-            foreach (var name in new[] { "maxresdefault.jpg", "hqdefault.jpg" })
+            foreach (var name in new[] { "maxresdefault.jpg", "sddefault.jpg", "hqdefault.jpg" })
             {
-                try { return LoadImage(Get("https://" + ThumbHost + "/vi/" + id + "/" + name, ThumbHost)); }
-                catch (WebException ex) { var r = ex.Response as HttpWebResponse; if (r == null || r.StatusCode != HttpStatusCode.NotFound) throw Friendly(ex); }
+                byte[] data;
+                try { data = Get("https://" + ThumbHost + "/vi/" + id + "/" + name, ThumbHost); }
+                catch (WebException ex) { var r = ex.Response as HttpWebResponse; if (r == null || r.StatusCode != HttpStatusCode.NotFound) throw Friendly(ex); continue; }
+                using (var img = LoadImage(data)) if (img.Width > 120) return data; // 120x90 is YouTube's "no image" placeholder
             }
             return null;
         }
