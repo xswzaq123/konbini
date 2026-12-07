@@ -462,7 +462,16 @@ namespace Konbini
                 }
                 // light brand colours (Android green) get dark text
                 var fore = c.GetBrightness() > 0.6f && c.G > 180 ? Color.FromArgb(17, 24, 39) : Color.White;
-                if (logo != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(logo, new Rectangle(r.X + 7, r.Y + 3, lw - 5, lh)); }
+                if (logo != null)
+                    // the logo is a white mark: tint it to the text colour
+                    using (var ia = new System.Drawing.Imaging.ImageAttributes())
+                    {
+                        ia.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix(new[] {
+                            new float[] { 0, 0, 0, 0, 0 }, new float[] { 0, 0, 0, 0, 0 }, new float[] { 0, 0, 0, 0, 0 },
+                            new float[] { 0, 0, 0, 1, 0 }, new float[] { fore.R / 255f, fore.G / 255f, fore.B / 255f, 0, 1 } }));
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(logo, new Rectangle(r.X + 7, r.Y + 3, lw - 5, lh), 0, 0, logo.Width, logo.Height, GraphicsUnit.Pixel, ia);
+                    }
                 TextRenderer.DrawText(g, text, Theme.Small, new Point(r.X + 7 + lw, r.Y + 3), fore, f);
                 x = r.Right + 6;
             }

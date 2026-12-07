@@ -11,6 +11,12 @@ Built into Konbini.exe
   Copyright (c) 2020 Xuebin Qin. Apache License 2.0.
   https://github.com/xuebinqin/U-2-Net
 
+* Store logo marks (Free Games) — from Simple Icons 16.40.0, CC0 1.0.
+  https://simpleicons.org
+  The logos are trademarks of their owners (Valve, Epic Games, CD PROJEKT, Ubisoft, Electronic Arts,
+  Blizzard Entertainment, itch corp, Sony Interactive Entertainment, Google, Apple). They are used only
+  to show which store a giveaway is on; Konbini is not affiliated with or endorsed by them.
+
 Downloaded only when you choose to use them (not included in Konbini)
 -------------------------------------------------------------------
 * IS-Net / DIS (isnet-general-use; full precision, and a half-precision copy hosted with Konbini's releases)
