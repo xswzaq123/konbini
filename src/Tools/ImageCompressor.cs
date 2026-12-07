@@ -22,7 +22,7 @@ namespace Konbini
 
             var bySize = new RadioButton { Text = "Target file size:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) };
             var sizeVal = new NumBox { Maximum = 1000000, Minimum = 1, Value = 200, Width = 90 };
-            var unit = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 60 };
+            var unit = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 60 };
             unit.Items.AddRange(new object[] { "KB", "MB" }); unit.SelectedIndex = 0;
             unit.SelectedIndexChanged += delegate { sizeVal.DecimalPlaces = unit.SelectedIndex == 1 ? 2 : 0; };
             var sizeRow = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty };

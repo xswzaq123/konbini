@@ -126,8 +126,6 @@ namespace Konbini
             feedPick = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
             shuffleBtn = Theme.SecondaryButton("Shuffle");
             
-            // Owner-drawn before they're added: switching later recreates the handle, which reorders a FlowLayoutPanel.
-            foreach (var cb in new[] { viewMode, feedPick }) { cb.DrawMode = DrawMode.OwnerDrawFixed; cb.DrawItem += DrawComboItem; }
             bar.Controls.AddRange(new Control[] { Ui.L("Preview as:"), viewMode, darkMode, status });
             right.Controls.Add(bar, 0, 0);
             var bar2 = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6), WrapContents = true };
@@ -140,7 +138,6 @@ namespace Konbini
             sourceLabel = Ui.L("Others:"); sourceLabel.Margin = new Padding(8, 7, 4, 0);
             addLinksBtn = Theme.SecondaryButton("Add links…"); addImagesBtn = Theme.SecondaryButton("Add images…"); clearPicksBtn = Theme.SecondaryButton("Clear picks");
             exportFeedBtn = Theme.PrimaryButton("Export this one…");
-            feedSource.DrawMode = DrawMode.OwnerDrawFixed; feedSource.DrawItem += DrawComboItem;
             bar2.Controls.AddRange(new Control[] { Ui.L("Video title:"), Ui.Frame(titleBox), Ui.L("Channel:"), Ui.Frame(channelBox), iconBtn, feedLabel, feedPick, sourceLabel, feedSource, shuffleBtn, exportFeedBtn, addLinksBtn, addImagesBtn, clearPicksBtn });
             feedControls = new Control[] { feedLabel, feedPick, sourceLabel, feedSource, shuffleBtn, exportFeedBtn, addLinksBtn, addImagesBtn, clearPicksBtn };
             bar2.SetFlowBreak(shuffleBtn, true);
@@ -288,17 +285,6 @@ namespace Konbini
 
         /// <summary>Buttons that sit on a row with text boxes and drop-downs get the same height and top edge, so each row
         /// lines up. Measured, not hard-coded, so it holds at every DPI scale.</summary>
-        static void DrawComboItem(object sender, DrawItemEventArgs e)
-        {
-            var cb = (ComboBox)sender;
-            bool sel = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
-            Color bg = sel ? Theme.Selected : Theme.Input, fg = sel ? Theme.SelectedText : Theme.Text;
-            using (var b = new SolidBrush(bg)) e.Graphics.FillRectangle(b, e.Bounds);
-            if (e.Index >= 0)
-                TextRenderer.DrawText(e.Graphics, cb.GetItemText(cb.Items[e.Index]), cb.Font, new Rectangle(e.Bounds.X + 3, e.Bounds.Y, e.Bounds.Width - 4, e.Bounds.Height), fg, bg,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-        }
-
         private void FitHeights()
         {
             // One line of text plus room above and below, so descenders (g, y, p) are never clipped.

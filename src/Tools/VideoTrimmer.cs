@@ -21,7 +21,7 @@ namespace Konbini
         public Control CreateView()
         {
             var opts = new TableLayoutPanel { AutoSize = true, ColumnCount = 2 };
-            var mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+            var mode = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
             mode.Items.AddRange(new object[] { "Lossless (instant, original quality)", "Precise (frame-exact, re-encodes)" });
             mode.SelectedIndex = 0;
             var hint = Theme.MutedLabel(""); hint.MaximumSize = new Size(300, 0);

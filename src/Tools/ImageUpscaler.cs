@@ -15,10 +15,10 @@ namespace Konbini
         public Control CreateView()
         {
             var opts = new TableLayoutPanel { AutoSize = true, ColumnCount = 4 };
-            var scale = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
+            var scale = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
             scale.Items.AddRange(new object[] { "2×", "3×", "4×" });
             scale.SelectedIndex = 0;
-            var mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+            var mode = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
             mode.Items.AddRange(new object[] { "AI: best quality", "Fast (classic)" });
             mode.SelectedIndex = 0;
             var fmt = Ui.Formats();

@@ -345,6 +345,18 @@ namespace Konbini
             using (var p = new Pen(border)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
         }
 
+        // Items in the open list, in the theme's colours.
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            bool sel = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
+            Color bg = sel ? Theme.Selected : Theme.Input, fg = sel ? Theme.SelectedText : Theme.Text;
+            using (var b = new SolidBrush(bg)) e.Graphics.FillRectangle(b, e.Bounds);
+            if (e.Index >= 0)
+                TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, new Rectangle(e.Bounds.X + 3, e.Bounds.Y, e.Bounds.Width - 4, e.Bounds.Height), fg, bg,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            base.OnDrawItem(e);
+        }
+
         protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); if (!hover) { hover = true; Invalidate(); } }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover) { hover = false; Invalidate(); } }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }

@@ -21,7 +21,7 @@ namespace Konbini
         public Control CreateView()
         {
             var opts = new TableLayoutPanel { AutoSize = true, ColumnCount = 4 };
-            Func<int, ComboBox> combo = w => new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = w };
+            Func<int, ComboBox> combo = w => new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = w };
             var shape = combo(240); shape.Items.AddRange(new object[] { "9:16 vertical (Shorts, Reels, TikTok)", "1:1 square", "4:5 portrait (Instagram feed)", "16:9 landscape (YouTube)" });
             var fill = combo(240); fill.Items.AddRange(new object[] { "Crop (drag the frame in the preview)", "Fit on a blurred background", "Fit with black bars" });
             var res = combo(90); res.Items.AddRange(new object[] { "1080p", "720p" });

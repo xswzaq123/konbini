@@ -27,7 +27,7 @@ namespace Konbini
 
         public Control CreateView()
         {
-            Func<int, ComboBox> combo = w => new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = w };
+            Func<int, ComboBox> combo = w => new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = w };
             var preset = combo(220); preset.Items.AddRange(new object[] { "Voice / podcast", "Video with talking", "Music (level only)", "Custom" });
             var loud = combo(240); loud.Items.AddRange(new object[] { "YouTube & social (−14 LUFS)", "Podcast (−16 LUFS)", "Broadcast (−23 LUFS)", "Don't change the level" });
             var noise = combo(110); noise.Items.AddRange(new object[] { "Off", "Light", "Medium", "Strong" });

@@ -212,6 +212,7 @@ The version lives in `src\AppInfo.cs` (`AppInfo.Version`) and in `installer\Setu
   - `NumBox` replaces `NumericUpDown`, which can't be themed dark. Its base constructor runs before `Inner` exists, so keep the null guards.
   - `Card`: a rounded panel with a small heading.
   - `SlimProgress`: a thin progress bar.
+- **Drop-downs:** always `new FlatCombo { ... }`, never a plain `ComboBox`. It paints its closed box itself (double-buffered, so no hover flicker) and its open list in theme colours, and keeps its natural height; never clip an input to fit a row.
 - **Text boxes:** `Theme.Apply` gives every `TextBox` Ctrl+Backspace / Ctrl+Delete word deletion (`Ui.WordDelete`). `Ui.Cue` sets placeholder text.
 
 ## Windows desktop requirements (from the user)

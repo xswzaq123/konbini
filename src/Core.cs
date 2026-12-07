@@ -1176,7 +1176,7 @@ namespace Konbini
 
         public static ComboBox Formats()
         {
-            var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
+            var c = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
             c.Items.AddRange(new object[] { "Same as original", "JPEG", "PNG", "BMP", "TIFF", "GIF" });
             c.SelectedIndex = 0;
             return c;
