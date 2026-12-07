@@ -99,6 +99,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Versions** (`ThumbMaker.Make`): Punch up, Subject pop, Zoom in, two text/subject layouts and Text band; the text layouts need the user's text. Text already in the image is never removed (no inpainting).
 - **Preview** (`Card`) draws YouTube Home feed, Up next and big cards, dark or light, with the user's title, channel name and icon. The original is shown first. **Feed view** puts the chosen one at a random spot in a 3×3 grid. "Others" is made-up videos (`ThumbSamples`, drawn locally from a seed), the user's picks, or picks topped up with made-up ones.
 - **Picks** (`ThumbPicks`): the user's own images, or YouTube videos added by pasting links. **Approved exception to the download rules:** only on the user's click, only an 11-character video ID taken from the link, and only from two fixed HTTPS hosts: `i.ytimg.com` (maxresdefault, falling back to hqdefault) and `www.youtube.com/oembed` (title and channel; optional). The final host after redirects must match, and downloads are capped at 4 MB and must decode as an image. They're cached in `<data>\thumbnail-picks\` with `picks.txt`, so the feed works offline; Clear deletes only the cached `yt-*` files. `RootOverride` is the test switch; `tests\thumbhelper.ps1 -offline` skips the real download. **Export** scales to 1920×1080; JPEG steps down from quality 92 until it's under 2 MB.
+- **Card text** is drawn with `TextRenderer` (GDI ClearType) onto the opaque page colour; GDI+ `DrawString` looked blurry. Title, channel and theme changes redraw the card images in place (`RefreshCards`). Ctrl+V pastes a screenshot (saved to a temp folder deleted on close); the channel name and icon are remembered in the picks folder.
 - **Tests:** `tests\thumbhelper.ps1` (`-MTA`).
 
 **AI upscaler model:** `models\realesr-general-x4v3.onnx` is Real-ESRGAN (BSD-3), embedded into the exe by `build.ps1` and run through the in-box Windows ML (`Windows.AI.winmd`). It was generated once by `tools\export-model.py` in a throwaway Python virtual environment. The ONNX input is fixed at 464×464 (a 384-pixel tile plus a 40-pixel margin, wider than the model's 34-pixel receptive field so there are no seams). `TILE` in the script must match `Tile`/`Margin` in `src\Upscale\AiUpscaler.cs`.
@@ -211,6 +212,7 @@ The version lives in `src\AppInfo.cs` (`AppInfo.Version`) and in `installer\Setu
   - `NumBox` replaces `NumericUpDown`, which can't be themed dark. Its base constructor runs before `Inner` exists, so keep the null guards.
   - `Card`: a rounded panel with a small heading.
   - `SlimProgress`: a thin progress bar.
+- **Text boxes:** `Theme.Apply` gives every `TextBox` Ctrl+Backspace / Ctrl+Delete word deletion (`Ui.WordDelete`). `Ui.Cue` sets placeholder text.
 
 ## Windows desktop requirements (from the user)
 
