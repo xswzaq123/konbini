@@ -42,6 +42,7 @@ namespace Konbini
                 new ThumbnailHelperTool(),
                 new ColourPickerTool(),
                 new IconMakerTool(),
+                new QrMakerTool(),
                 new MergePdfTool(),
                 new CompressPdfTool(),
                 new ImageToPdfTool(),

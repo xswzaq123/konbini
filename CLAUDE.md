@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Audio Cleanup, YouTube Downloader, Merge PDF, Compress PDF, Image to PDF, Extract Text, Thumbnail Helper, Colour Picker and Icon Maker. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg, yt-dlp and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
+Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Audio Cleanup, YouTube Downloader, Merge PDF, Compress PDF, Image to PDF, Extract Text, Thumbnail Helper, Colour Picker, Icon Maker and QR Code Maker. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg, yt-dlp and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
 
 ## Commands
 
@@ -132,6 +132,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Preview** (`IconPreview`) draws each size at real pixels on light and dark, in browser tabs and on a taskbar; sizes are never drawn scaled. It warns when the picture is under 256 px.
 - **Layout:** the cards are sized from their bodies (`FitCard`), the same AutoSize fix as Colour Picker.
 - **Tests:** `tests\iconmaker.ps1`.
+
+**QR Code Maker** (`src\Qr\QrCode.cs`, `src\Qr\QrRender.cs`, `src\Tools\QrMaker.cs`):
+- **Encoder** is hand-written to ISO/IEC 18004: one numeric, alphanumeric or UTF-8 byte segment, smallest version, Reed-Solomon over GF(256), all 8 masks scored. Checked bit for bit against Python's `qrcode` and decoded by zxing (versions 1–40, all levels). `segno` differs only by an optional pad byte.
+- **Payloads** (`QrPayload`): `WIFI:` (escapes `\ ; , : "`), `mailto:`, `tel:`, `SMSTO:`.
+- **Render:** Square / Rounded / Dots, 4-module quiet zone, transparent option. A logo forces High ECC and clears whole modules (`LogoShare` 0.22). SVG merges square runs into one path; a logo goes in as base64 PNG.
+- **Page:** live preview (120 ms debounce) with warnings for low contrast, inverted colours, dense codes, a missing `https://`.
+- **Tests:** `tests\qrcode.ps1`.
 
 **AI upscaler model:** `models\realesr-general-x4v3.onnx` is Real-ESRGAN (BSD-3), embedded into the exe by `build.ps1` and run through the in-box Windows ML (`Windows.AI.winmd`). It was generated once by `tools\export-model.py` in a throwaway Python virtual environment. The ONNX input is fixed at 464×464 (a 384-pixel tile plus a 40-pixel margin, wider than the model's 34-pixel receptive field so there are no seams). `TILE` in the script must match `Tile`/`Margin` in `src\Upscale\AiUpscaler.cs`.
 
