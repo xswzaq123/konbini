@@ -81,6 +81,44 @@ namespace Konbini
             return b;
         }
 
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ButtonBase, object> glyphHooked = new System.Runtime.CompilerServices.ConditionalWeakTable<ButtonBase, object>();
+
+        /// <summary>Paints the check box / radio circle over the flat one: accent fill and a white mark when on, an outline
+        /// when off. The flat glyph alone is a light tick on a dark-grey box, which barely shows in dark mode.</summary>
+        private static void HookGlyph(ButtonBase b)
+        {
+            object seen;
+            if (glyphHooked.TryGetValue(b, out seen)) return;
+            glyphHooked.Add(b, null);
+            b.Paint += (s, e) =>
+            {
+                var cb = b as CheckBox; var rb = b as RadioButton;
+                bool on = cb != null ? cb.CheckState != CheckState.Unchecked : rb != null && rb.Checked;
+                const int size = 13;
+                var r = new Rectangle(0, (b.Height - size) / 2, size - 1, size - 1);
+                if (cb != null && cb.CheckAlign != ContentAlignment.MiddleLeft) return; // only the layout we draw for
+                if (rb != null && rb.CheckAlign != ContentAlignment.MiddleLeft) return;
+                var g = e.Graphics;
+                using (var clear = new SolidBrush(b.BackColor)) g.FillRectangle(clear, r.X - 1, r.Y - 1, size + 2, size + 2);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                Color fill = !b.Enabled ? Border : on ? Accent : Input, edge = !b.Enabled ? Border : on ? Accent : Muted;
+                using (var path = rb != null ? Circle(r) : RoundRect(r, 3))
+                {
+                    using (var f = new SolidBrush(fill)) g.FillPath(f, path);
+                    using (var p = new Pen(edge, 1.2f)) g.DrawPath(p, path);
+                }
+                if (!on) return;
+                if (rb != null) { using (var d = new SolidBrush(Color.White)) g.FillEllipse(d, r.X + 3.5f, r.Y + 3.5f, size - 8, size - 8); return; }
+                using (var p = new Pen(Color.White, 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                {
+                    if (cb.CheckState == CheckState.Indeterminate) g.DrawLine(p, r.X + 3, r.Y + size / 2f, r.Right - 3, r.Y + size / 2f);
+                    else g.DrawLines(p, new[] { new PointF(r.X + 3, r.Y + 6.5f), new PointF(r.X + 5.3f, r.Y + 9), new PointF(r.Right - 2.8f, r.Y + 3.6f) });
+                }
+            };
+        }
+
+        private static GraphicsPath Circle(Rectangle r) { var p = new GraphicsPath(); p.AddEllipse(r); return p; }
+
         /// <summary>A right-click menu in theme colours (the default renderer is always light).</summary>
         public static ContextMenuStrip Menu()
         {
@@ -160,6 +198,7 @@ namespace Konbini
                 bb.FlatAppearance.CheckedBackColor = Input;
                 bb.FlatAppearance.MouseOverBackColor = bg;
                 c.BackColor = bg; c.ForeColor = Text;
+                HookGlyph(bb);
             }
             else if (c is TextBox)
             {
