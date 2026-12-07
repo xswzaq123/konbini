@@ -17,6 +17,7 @@ namespace Konbini.Conversion
     }
 
     public class OcrPage { public string Text; public int Words; }
+    public class OcrBox { public string Text; public RectangleF Rect; }
 
     /// <summary>Reads text with Windows' built-in OCR (Windows.Media.Ocr). Images are read directly; PDF pages are
     /// rendered at 300 dpi first. The languages are the Windows language packs that include OCR.</summary>
@@ -121,6 +122,26 @@ namespace Konbini.Conversion
             }
             if (progress != null) progress(1, 1);
             return pages;
+        }
+
+        /// <summary>Every recognised word with its box, in the bitmap's pixel coordinates.</summary>
+        public static List<OcrBox> Words(Bitmap bmp, OcrEngine engine)
+        {
+            var list = new List<OcrBox>();
+            byte[] png;
+            using (var ms = new MemoryStream()) { bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png); png = ms.ToArray(); }
+            using (var stream = WinRT.FromBytes(png))
+            {
+                var dec = WinRT.Await(BitmapDecoder.CreateAsync(stream));
+                using (var sb = WinRT.Await(dec.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied)))
+                {
+                    var result = WinRT.Await(engine.RecognizeAsync(sb));
+                    foreach (var line in result.Lines)
+                        foreach (var w in line.Words)
+                            list.Add(new OcrBox { Text = w.Text, Rect = new RectangleF((float)w.BoundingRect.X, (float)w.BoundingRect.Y, (float)w.BoundingRect.Width, (float)w.BoundingRect.Height) });
+                }
+            }
+            return list;
         }
 
         private static OcrPage Recognize(OcrEngine engine, SoftwareBitmap sb)

@@ -237,6 +237,7 @@ namespace Konbini
             if (files.Count == 0 || !views.TryGetValue(tool, out view)) return;
             var panel = Descendants(view).OfType<BatchImagePanel>().FirstOrDefault();
             if (panel != null) panel.AddFiles(files);
+            else { var acc = Descendants(view).OfType<IAcceptFiles>().FirstOrDefault(); if (acc != null) acc.AddFiles(files); }
         }
 
         // A running batch keeps its page: switching away would hide its progress and (below) clear its list.

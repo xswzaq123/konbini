@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Audio Cleanup, Merge PDF, Compress PDF, Image to PDF and Extract Text. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
+Konbini is a Windows-only desktop app (Windows 10/11) that hosts a growing library of tools: Image Resizer, Image Compressor, Image Upscaler, Background Remover, File Converter, Video Compressor, Video Trimmer, Video to GIF, Vertical Reframe, Video Upscaler, Audio Cleanup, Merge PDF, Compress PDF, Image to PDF, Extract Text and Thumbnail Helper. **Hard rule: the user must never have to install anything.** Use only what ships with Windows: .NET Framework 4.x, GDI+ and the Windows Runtime APIs. Don't add NuGet packages, native DLLs or external executables. **The exception is the dependency manager** (approved by the user): small dependencies are embedded in the exe, and large ones (ffmpeg and the Standard, High and Max background models) are downloaded on first use, after the user agrees. See "External dependencies" below. Don't target mobile or the browser.
 
 ## Commands
 
@@ -92,6 +92,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Output:** a `.txt` (UTF-8 with BOM) per file, or one `Extracted text.txt` via `ProcessAll`. Files with no text get no file. There's a text preview side pane with Copy, and an optional copy-to-clipboard when the run finishes.
 - **Home** offers one-click "Get text" for images and PDFs.
 - **Tests:** `tests\extracttext.ps1` (`-MTA`; skips if no OCR language is installed).
+
+**Thumbnail Helper** (`src\Thumbs\ThumbAnalyzer.cs`, `src\Thumbs\ThumbMaker.cs`, `src\Tools\ThumbnailHelper.cs`):
+- **Not a batch tool:** one image at a time. The view implements `IAcceptFiles`, which `MainForm.OpenToolWith` uses when a page has no `BatchImagePanel`.
+- **Analysis** works on a 1280×720 centre-cropped canvas: OCR word boxes (`Ocr.Words`), faces (`FaceDetector`), the subject from the embedded Lite background model, and readability at the 168×94 sidebar size. `Judge` scores 100 − 15 per problem − 5 per tip.
+- **Versions** (`ThumbMaker.Make`): Punch up, Subject pop, Zoom in, two text/subject layouts and Text band; the text layouts need the user's text. Text already in the image is never removed (no inpainting).
+- **Preview** (`Mock`) draws YouTube Home feed, Up next and big cards, dark or light. **Export** is 1280×720; JPEG steps down from quality 92 until it's under 2 MB.
+- **Tests:** `tests	humbhelper.ps1` (`-MTA`).
 
 **AI upscaler model:** `models\realesr-general-x4v3.onnx` is Real-ESRGAN (BSD-3), embedded into the exe by `build.ps1` and run through the in-box Windows ML (`Windows.AI.winmd`). It was generated once by `tools\export-model.py` in a throwaway Python virtual environment. The ONNX input is fixed at 464×464 (a 384-pixel tile plus a 40-pixel margin, wider than the model's 34-pixel receptive field so there are no seams). `TILE` in the script must match `Tile`/`Margin` in `src\Upscale\AiUpscaler.cs`.
 
