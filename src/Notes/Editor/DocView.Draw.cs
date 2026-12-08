@@ -165,6 +165,7 @@ namespace Konbini.Notes
             add("Code block", () => SetBlockKind(BlockKind.Code));
             add("Divider", MakeDivider);
             add("Drawing", InsertDrawing);
+            add("Board", InsertBoard);
             m.Show(this, new Point(r.X, r.Bottom + 6));
         }
 

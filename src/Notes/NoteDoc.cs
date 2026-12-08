@@ -41,7 +41,7 @@ namespace Konbini.Notes
         }
     }
 
-    public enum BlockKind { Paragraph, Heading1, Heading2, Heading3, Bullet, Numbered, Todo, Quote, Code, Divider, Raw, Drawing }
+    public enum BlockKind { Paragraph, Heading1, Heading2, Heading3, Bullet, Numbered, Todo, Quote, Code, Divider, Raw, Drawing, Kanban }
 
     /// <summary>One block of a note. Text blocks keep one style per character; Code and Raw keep plain text.
     /// <see cref="Source"/> is the block's original Markdown (with the blank lines after it). It's written back unchanged
@@ -60,9 +60,9 @@ namespace Konbini.Notes
         /// <summary>Bumped on every change, so the editor knows when its cached layout of this block is stale.</summary>
         public int Version;
 
-        public bool IsText { get { return Kind != BlockKind.Code && Kind != BlockKind.Raw && Kind != BlockKind.Divider && Kind != BlockKind.Drawing; } }
+        public bool IsText { get { return Kind != BlockKind.Code && Kind != BlockKind.Raw && Kind != BlockKind.Divider && Kind != BlockKind.Drawing && Kind != BlockKind.Kanban; } }
         /// <summary>Blocks with no text of their own (divider, drawing): the caret sits beside them, never inside.</summary>
-        public bool IsAtom { get { return Kind == BlockKind.Divider || Kind == BlockKind.Drawing; } }
+        public bool IsAtom { get { return Kind == BlockKind.Divider || Kind == BlockKind.Drawing || Kind == BlockKind.Kanban; } }
 
         DrawModel model; string modelData; bool modelTried;
         /// <summary>The parsed drawing (cached while Data is unchanged); null if the JSON can't be read.</summary>
@@ -82,6 +82,25 @@ namespace Konbini.Notes
             b.SetModel(new DrawModel());
             return b;
         }
+        KanbanModel board; string boardData; bool boardTried;
+        /// <summary>The parsed board (cached while Data is unchanged); null if the block isn't a readable board.</summary>
+        public KanbanModel GetBoard()
+        {
+            if (Kind != BlockKind.Kanban) return null;
+            if (!boardTried || boardData != Data) { board = KanbanModel.Parse(Data); boardData = Data; boardTried = true; }
+            return board;
+        }
+
+        /// <summary>Stores the (new) board back as the block's Markdown body.</summary>
+        public void SetBoard(KanbanModel m) { Data = m.ToText(); board = m; boardData = Data; boardTried = true; Touch(); }
+
+        public static Block NewBoard(KanbanModel m)
+        {
+            var b = new Block { Kind = BlockKind.Kanban, Lang = "konbini-kanban" };
+            b.SetBoard(m ?? KanbanModel.Default());
+            return b;
+        }
+
         public bool IsList { get { return Kind == BlockKind.Bullet || Kind == BlockKind.Numbered || Kind == BlockKind.Todo; } }
 
         public static Block Of(BlockKind k, string text)

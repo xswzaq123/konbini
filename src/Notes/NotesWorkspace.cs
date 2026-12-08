@@ -29,6 +29,7 @@ namespace Konbini.Notes
         readonly Label titleLbl, emptyLbl, savedLbl;
         readonly FlowLayoutPanel toolbar, backlinks;
         readonly FlatCombo kindBox;
+        readonly Button boardBtn;
         readonly System.Windows.Forms.Timer saveTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         readonly System.Windows.Forms.Timer treeTimer = new System.Windows.Forms.Timer { Interval = 400 };
         readonly System.Windows.Forms.Timer searchTimer = new System.Windows.Forms.Timer { Interval = 250 };
@@ -55,10 +56,14 @@ namespace Konbini.Notes
             newBtn = new Button { Text = "+  New note", Dock = DockStyle.Top, Height = 32, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand };
             newBtn.FlatAppearance.BorderSize = 0;
             newBtn.Click += delegate { NewNote(SelectedFolder()); };
+            boardBtn = new Button { Text = "+  New board", Dock = DockStyle.Top, Height = 32, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand };
+            boardBtn.FlatAppearance.BorderSize = 0;
+            boardBtn.Click += delegate { NewBoard(SelectedFolder()); };
             tree = new TreeView { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, HideSelection = false, ShowLines = false, FullRowSelect = false, ItemHeight = 26, AllowDrop = true, LabelEdit = false, DrawMode = TreeViewDrawMode.OwnerDrawText, Indent = 14 };
             hits = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Visible = false, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 40 };
             Sidebar.Controls.Add(tree); Sidebar.Controls.Add(hits);
             Sidebar.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 6 });
+            Sidebar.Controls.Add(boardBtn);
             Sidebar.Controls.Add(newBtn);
             Sidebar.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 6 });
             Sidebar.Controls.Add(searchWrap);
@@ -122,6 +127,7 @@ namespace Konbini.Notes
             var markBtn = Tool("Highlight ▾", "Highlight (Ctrl+Shift+H)", null, FontStyle.Regular);
             markBtn.Click += delegate { ColourMenu(true).Show(markBtn, new Point(0, markBtn.Height)); };
             Tool("Drawing", "Insert a drawing (or type / on an empty line)", editor.InsertDrawing, FontStyle.Regular);
+            Tool("Board", "Insert a kanban board (or type / on an empty line)", editor.InsertBoard, FontStyle.Regular);
             Tool("Link", "Link to a web page or another note", AskLink, FontStyle.Regular);
             Tool("Clear", "Remove formatting from the selection", editor.ClearFormatting, FontStyle.Regular);
             var styleBtn = Tool("Note style ▾", "Font, size and colours of the whole note", null, FontStyle.Regular);
@@ -152,12 +158,13 @@ namespace Konbini.Notes
         public void ApplyTheme()
         {
             Sidebar.BackColor = tree.BackColor = hits.BackColor = Theme.Sidebar;
-            tree.ForeColor = vaultLbl.ForeColor = newBtn.ForeColor = Theme.SidebarText;
+            tree.ForeColor = vaultLbl.ForeColor = newBtn.ForeColor = boardBtn.ForeColor = Theme.SidebarText;
             foreach (Control c in Sidebar.Controls) if (c is Panel) c.BackColor = Theme.Sidebar;
             searchWrap.BackColor = Theme.SidebarInput;
             vaultLbl.Font = Theme.Bold;
             search.BackColor = Theme.SidebarInput; search.ForeColor = Theme.SidebarText;
             newBtn.BackColor = Theme.Sidebar; newBtn.FlatAppearance.MouseOverBackColor = Theme.SidebarSel;
+            boardBtn.BackColor = Theme.Sidebar; boardBtn.FlatAppearance.MouseOverBackColor = Theme.SidebarSel;
             Theme.NativeTheme(tree, Theme.IsDark ? "DarkMode_Explorer" : "Explorer");
             Theme.NativeTheme(hits, Theme.IsDark ? "DarkMode_Explorer" : null);
             hits.Invalidate();
@@ -177,7 +184,7 @@ namespace Konbini.Notes
                 catch (Exception ex) { vault = null; MessageBox.Show(Sidebar.FindForm(), "That folder can't be used as a vault: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             }
             vaultLbl.Text = vault == null ? "Choose a vault folder  ▾" : Path.GetFileName(vault.Root.TrimEnd('\\')) + "  ▾";
-            newBtn.Enabled = search.Enabled = vault != null;
+            newBtn.Enabled = boardBtn.Enabled = search.Enabled = vault != null;
             RefreshTree();
             ShowEmpty();
             if (vault != null)
@@ -298,6 +305,7 @@ namespace Konbini.Notes
             var m = Theme.Menu();
             string folder = n == null ? "" : IsDir(n) ? Rel(n) : Path.GetDirectoryName(Rel(n)) ?? "";
             m.Items.Add("New note", null, delegate { NewNote(folder); });
+            m.Items.Add("New board", null, delegate { NewBoard(folder); });
             m.Items.Add("New folder", null, delegate { var name = Prompt.Ask(Sidebar.FindForm(), "New folder", "Folder name:", "New folder"); if (name != null) Try(() => { vault.CreateFolder(folder, name); RefreshTree(); }); });
             if (n != null)
             {
@@ -315,6 +323,19 @@ namespace Konbini.Notes
             Try(() =>
             {
                 var rel = vault.Create(folder, "Untitled");
+                RefreshTree(); Open(rel);
+                RenameNode(AllNodes(tree.Nodes).FirstOrDefault(x => Rel(x) == rel));
+            });
+        }
+
+        void NewBoard(string folder)
+        {
+            if (vault == null) { ChooseVault(null); if (vault == null) return; }
+            Try(() =>
+            {
+                var rel = vault.Create(folder, "New board");
+                var d = new NoteDoc(); d.Blocks.Clear(); d.Blocks.Add(Block.NewBoard(null));
+                vault.Write(rel, MarkdownIO.Write(d));
                 RefreshTree(); Open(rel);
                 RenameNode(AllNodes(tree.Nodes).FirstOrDefault(x => Rel(x) == rel));
             });

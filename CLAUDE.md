@@ -169,6 +169,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\edge.ps1 <folder with 
 - **Insert:** the Drawing button on the Notes toolbar, or `/` on an empty line (themed menu; the `/` is removed when something is picked).
 - **Left out for now:** multi-select, copy/paste of items inside a drawing, labels inside shapes, image items.
 
+**Notes kanban** (`src\Notes\Kanban\`, `src\Notes\Editor\DocView.Kanban.cs`), phase 3:
+- **Format:** a `BlockKind.Kanban` atom block, its Markdown body in `Block.Data`, in a `konbini-kanban` fence: `## Column`, `- [ ] Title #label @yyyy-mm-dd` cards (`[x]` = done), indented lines = notes, indented `- [x]` lines = checklist. Labels are a fixed palette (`KanbanModel.Labels`). `KanbanModel.Parse` is tolerant (any bullet, `#`–`######` headings, tabs, blank lines, `#gray`; a bad date or unknown label stays in the title) and returns null for anything that isn't a board, which `MarkdownIO` then keeps as a Raw block (old JSON boards too). Unedited boards write back from `Source`.
+- **Layout** (`KanbanLayout.Build`): equal-width columns (≥220 px scaled) that wrap onto more rows when narrow, plus an "Add column" tile as the last slot; rows stretch to the tallest column. Never scrolls sideways. When a note's only block is a board (`SoleBoard`), it uses the full page width.
+- **Editing:** every change goes through `DocView.KanbanEdit` (Checkpoint, clone the model, change it, `SetBoard`, `Edited`), so one action is one undo step. Public helpers (`KanbanMoveCard`, `KanbanAddColumn`, …) are what the tests call. Drags: press on a card or column header, move 5 px, then a drop marker and ghost follow the mouse. Inline editors (add card, add column, rename) are a child `TextBox` kept over its slot by `KanbanSyncEditor`. Card details are in `KanbanCardDialog`. `DocView.KanbanConfirm` and `KanbanModel.TodayOverride` are the test switches.
+- **Insert:** the Board toolbar button, `/` → Board, and the sidebar's "New board" (a note holding one board: To do / Doing / Done).
+- **Left out for now:** multi-select, card colours beyond the label, drag-to-reorder from the keyboard.
+- **Tests:** in `tests\notes.ps1` (`-shots <folder>` also saves wide and narrow boards and the card dialog, dark and light).
+
 **AI upscaler model:** `models\realesr-general-x4v3.onnx` is Real-ESRGAN (BSD-3), embedded into the exe by `build.ps1` and run through the in-box Windows ML (`Windows.AI.winmd`). It was generated once by `tools\export-model.py` in a throwaway Python virtual environment. The ONNX input is fixed at 464×464 (a 384-pixel tile plus a 40-pixel margin, wider than the model's 34-pixel receptive field so there are no seams). `TILE` in the script must match `Tile`/`Margin` in `src\Upscale\AiUpscaler.cs`.
 
 **Background remover:** the user picks one of four models (`src\BgRemove\BgModels.cs`), each a dependency in `Registry`.

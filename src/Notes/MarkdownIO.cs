@@ -80,6 +80,11 @@ namespace Konbini.Notes
                     if (closed && i < lines.Count && ImageRx.IsMatch(lines[i])) { db.Image = lines[i].Trim(); i++; }
                     return db;
                 }
+                if (info.Equals("konbini-kanban", StringComparison.OrdinalIgnoreCase) && closed)
+                {
+                    string kb = string.Join("\n", body);
+                    if (KanbanModel.Parse(kb) != null) return new Block { Kind = BlockKind.Kanban, Lang = info, Data = kb };
+                }
                 if (info.StartsWith("konbini-", StringComparison.OrdinalIgnoreCase))
                     return new Block { Kind = BlockKind.Raw, Lang = info, Text = string.Join("\n", body) };
                 return new Block { Kind = BlockKind.Code, Lang = info, Text = string.Join("\n", body) };
@@ -355,6 +360,8 @@ namespace Konbini.Notes
                     { string f = b.Text.Contains("```") ? "~~~~" : "```"; return f + b.Lang + "\n" + b.Text + "\n" + f; }
                 case BlockKind.Drawing:
                     return "```konbini-drawing\n" + b.Data + "\n```" + (b.Image != null ? "\n" + b.Image : "");
+                case BlockKind.Kanban:
+                    return "```konbini-kanban\n" + b.Data + "\n```";
                 case BlockKind.Raw:
                     return b.Lang.Length > 0 ? "```" + b.Lang + "\n" + b.Text + "\n```" : b.Text;
                 default: return InlineMarkdown(b);

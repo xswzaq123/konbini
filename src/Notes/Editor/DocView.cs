@@ -69,7 +69,7 @@ namespace Konbini.Notes
             {
                 doc = value ?? new NoteDoc();
                 if (doc.Blocks.Count == 0) doc.Blocks.Add(Block.Of(BlockKind.Paragraph, ""));
-                canvas = null;
+                canvas = null; KanbanCloseEditor(false); KanbanCancelDrag();
                 layouts.Clear(); undo.Clear(); redo.Clear(); lastEditKind = null;
                 caret = anchor = new DocPos(0, 0); typing = null;
                 ClearFonts();
@@ -174,10 +174,11 @@ namespace Konbini.Notes
 
         class Piece { public int Start, End, X, W; public Font Font; public TextStyle Style; }
         class Line { public int Start, End, Y, H, Ascent; public List<Piece> Pieces = new List<Piece>(); }
-        class BlockLayout { public int Version, Width, Height, Top, TextX, SpaceAbove; public List<Line> Lines = new List<Line>(); public Block Block; }
+        class BlockLayout { public KanbanLayout Kan; public int Version, Width, Height, Top, TextX, SpaceAbove; public List<Line> Lines = new List<Line>(); public Block Block; }
 
-        int TextWidth { get { return Math.Max(120, Math.Min(MaxText, ClientSize.Width - PadX * 2)); } }
-        int Left0 { get { return Math.Max(PadX, (ClientSize.Width - TextWidth) / 2); } }
+        bool SoleBoard { get { return doc != null && doc.Blocks.Count == 1 && doc.Blocks[0].Kind == BlockKind.Kanban; } }
+        int TextWidth { get { return SoleBoard ? Math.Max(120, ClientSize.Width - 24) : Math.Max(120, Math.Min(MaxText, ClientSize.Width - PadX * 2)); } }
+        int Left0 { get { return SoleBoard ? 12 : Math.Max(PadX, (ClientSize.Width - TextWidth) / 2); } }
 
         int IndentPx(Block b)
         {
@@ -214,6 +215,12 @@ namespace Konbini.Notes
                 var dm = b.GetModel(); int dh = dm != null ? dm.Height : 96;
                 L.Lines.Add(new Line { Start = 0, End = 0, Y = 0, H = dh, Ascent = 0 });
                 L.Height = dh;
+            }
+            else if (b.Kind == BlockKind.Kanban)
+            {
+                L.Kan = BuildKanban(b, width);
+                L.Lines.Add(new Line { Start = 0, End = 0, Y = 0, H = L.Kan.Height, Ascent = 0 });
+                L.Height = L.Kan.Height;
             }
             else if (b.Kind == BlockKind.Divider)
             {
@@ -394,6 +401,7 @@ namespace Konbini.Notes
             var g = e.Graphics;
             g.Clear(PageColor);
             Relayout();
+            KanbanSyncEditor();
             int sy = ScrollPos.Y, x0 = Left0;
             int number = 0;
             var sel0 = SelStart; var sel1 = SelEnd;
@@ -405,6 +413,13 @@ namespace Konbini.Notes
                 int top = bl.Top + sy;
                 if (top > ClientSize.Height || top + bl.Height < -40) continue;
                 int tx = x0 + bl.TextX;
+                if (b.Kind == BlockKind.Kanban)
+                {
+                    PaintKanban(g, b, bl, new Point(x0, top));
+                    if (HasSelection && i >= sel0.Block && i <= sel1.Block && !(i == sel1.Block && sel1.Offset == 0 && sel0.Block != sel1.Block))
+                        using (var sb = new SolidBrush(Color.FromArgb(70, selColor))) g.FillRectangle(sb, x0, top, TextWidth, bl.Height);
+                    continue;
+                }
                 if (b.Kind == BlockKind.Drawing)
                 {
                     PaintDrawing(g, b, new Rectangle(x0, top, TextWidth, bl.Height));
@@ -574,7 +589,7 @@ namespace Konbini.Notes
             if (from.Count == 0) return;
             to.Add(new Snap { Doc = doc.Clone(), Caret = caret, Anchor = anchor });
             var s = from[from.Count - 1]; from.RemoveAt(from.Count - 1);
-            canvas = null;
+            canvas = null; KanbanCloseEditor(false); KanbanCancelDrag();
             doc = s.Doc; caret = Clamp(s.Caret); anchor = Clamp(s.Anchor);
             lastEditKind = null; layouts.Clear(); typing = null;
             Edited(false);
@@ -1079,7 +1094,7 @@ namespace Konbini.Notes
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            if (DrawKeyDown(e)) { e.Handled = true; e.SuppressKeyPress = true; return; }
+            if (DrawKeyDown(e) || KanbanKeyDown(e)) { e.Handled = true; e.SuppressKeyPress = true; return; }
             bool ctrl = e.Control, shift = e.Shift;
             bool handled = true;
             switch (e.KeyCode)
@@ -1216,7 +1231,7 @@ namespace Konbini.Notes
             base.OnMouseDown(e);
             Focus();
             if (e.Button != MouseButtons.Left) return;
-            if (DrawMouseDown(e)) return;
+            if (DrawMouseDown(e) || KanbanMouseDown(e)) return;
             // to-do box
             int bi = BlockAtY(e.Y);
             if (bi >= 0 && doc.Blocks[bi].Kind == BlockKind.Todo)
@@ -1264,7 +1279,7 @@ namespace Konbini.Notes
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (DrawMouseMove(e)) return;
+            if (DrawMouseMove(e) || KanbanMouseMove(e)) return;
             if (dragging && e.Button == MouseButtons.Left)
             {
                 var p = HitTest(e.Location);
@@ -1279,7 +1294,7 @@ namespace Konbini.Notes
             Cursor = box || (link != null && (link.StartsWith("[[") || ModifierKeys == Keys.Control)) ? Cursors.Hand : Cursors.IBeam;
         }
 
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); dragging = false; DrawMouseUp(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); dragging = false; DrawMouseUp(e); KanbanMouseUp(e); }
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
@@ -1315,7 +1330,7 @@ namespace Konbini.Notes
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { blink.Dispose(); ClearFonts(); DisposeDrawing(); }
+            if (disposing) { blink.Dispose(); ClearFonts(); DisposeDrawing(); DisposeKanban(); }
             base.Dispose(disposing);
         }
     }
