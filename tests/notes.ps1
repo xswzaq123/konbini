@@ -562,6 +562,46 @@ try {
       Check "Esc closes and disposes the popup" ($pop[0].IsDisposed -and [Windows.Forms.Application]::OpenForms.Count -eq $forms0)
     }
     $ed.SelectAll(); $ed.SetForeColor($null); $ed.SetHighlight($null)
+    # inspector: Insert gallery and Properties, inside the page (no separate window)
+    $insp = $ws.Inspector
+    $formsBefore = [Windows.Forms.Application]::OpenForms.Count
+    Check "the inspector starts closed" (-not $insp.Visible)
+    $ed.SelectBlock(0) | Out-Null
+    $ws.OpenInsert(); Pump 500
+    Check "Blocks opens the inspector on Insert" ($insp.Visible -and $insp.Mode -eq 'Insert' -and $insp.Gallery.Visible -and $insp.Gallery.TileCount -ge 15)
+    Check "opening the gallery opens no window" ([Windows.Forms.Application]::OpenForms.Count -eq $formsBefore)
+    $gflow = $insp.Gallery.GetType().GetField('flow', $NI).GetValue($insp.Gallery)
+    Check "the gallery never scrolls sideways" (-not $gflow.HorizontalScroll.Visible)
+    Check "the inspector is docked at the right at its default width" ($insp.Dock -eq 'Right' -and $insp.Width -ge 240 -and $insp.Width -le 480 -and -not $ws.InspectorOverlays)
+    $nBlocks = $ed.Document.Blocks.Count
+    $insp.Gallery.ChooseTile(0); Pump 300
+    Check "clicking a preview inserts the block, selects it and switches to Properties" ($ed.Document.Blocks.Count -gt $nBlocks -and $ed.SelectedHtmlIndex -ge 0 -and $insp.Mode -eq 'Properties' -and $insp.Pane.Visible -and -not $insp.Gallery.Visible)
+    $bi = $ed.SelectedHtmlIndex
+    $ed.SelectBlock($bi + 1) | Out-Null; Pump 200
+    Check "deselecting after opening Insert returns to Insert" ($insp.Visible -and $insp.Mode -eq 'Insert')
+    $ed.SelectBlock($bi) | Out-Null; Pump 200
+    Check "selecting a block opens Properties" ($insp.Visible -and $insp.Mode -eq 'Properties' -and $insp.Pane.Visible)
+    $escK = New-Object Windows.Forms.KeyEventArgs ([Windows.Forms.Keys]::Escape)
+    $ed.GetType().GetMethod('OnKeyDown', $NI).Invoke($ed, [object[]]@($escK.psobject.BaseObject)) | Out-Null; Pump 200
+    Check "Esc closes the inspector when nothing is selected in the editor" (-not $insp.Visible)
+    $ed.SelectBlock($bi + 1) | Out-Null; Pump 100
+    $ed.SelectBlock($bi) | Out-Null; Pump 200
+    Check "a block selected without opening Insert opens Properties" ($insp.Visible -and $insp.Mode -eq 'Properties')
+    $ed.SelectBlock($bi + 1) | Out-Null; Pump 200
+    Check "deselecting then closes the inspector" (-not $insp.Visible)
+    $ws.OpenInsert(); Pump 300
+    $ClosePt = $insp.GetType().GetField('close', $NI).GetValue($insp)
+    $ClosePt.GetType().GetMethod('OnClick', $NI).Invoke($ClosePt, [object[]]@([EventArgs]::Empty)) | Out-Null; Pump 100
+    Check "the close button closes the inspector" (-not $insp.Visible)
+    $ws.OpenInsert(); Pump 300
+    $wide = $form.Width
+    $form.Width = 560; Pump 500
+    Check "on a narrow page the inspector overlays the editor instead of squeezing it" ($ws.InspectorOverlays -and $insp.Dock -eq 'None' -and $ed.Width -gt ($ed.Parent.ClientSize.Width - 20))
+    $form.Width = $wide; Pump 500
+    Check "back on a wide page the inspector docks again" (-not $ws.InspectorOverlays -and $insp.Dock -eq 'Right')
+    $insp.Visible = $false; Pump 100
+    for ($k = $ed.Document.Blocks.Count - 1; $k -ge 0; $k--) { if ($ed.Document.Blocks[$k].Kind.ToString() -eq 'Html') { $ed.DeleteBlock($k) } }
+    $ed.SelectAll(); Pump 100
     $dash = [string][char]0x2014; $mid = [string][char]0xB7
     Pump 500
     Check "word count shows words and characters" ($ws.WordCountText -eq "1 word $mid 5 characters")

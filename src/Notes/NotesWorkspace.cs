@@ -31,6 +31,10 @@ namespace Konbini.Notes
         readonly FlatCombo kindBox;
         readonly Button boardBtn;
         readonly BlockPane pane;
+        readonly InspectorPanel inspector;
+        readonly InspectorSplitter splitter;
+        readonly Panel page;
+        bool insertOrigin, fitting, overlayMode;   // insertOrigin: the user opened Insert, so deselecting a block returns there
         string exportTemp;
         readonly Label wordLbl;
         readonly System.Windows.Forms.Timer wordTimer = new System.Windows.Forms.Timer { Interval = 300 };
@@ -164,7 +168,7 @@ namespace Konbini.Notes
             treeTimer.Tick += delegate { treeTimer.Stop(); RefreshTree(); };
 
             // ---------- page ----------
-            var page = new Panel { Dock = DockStyle.Fill };
+            page = new Panel { Dock = DockStyle.Fill };
             View = page;
             editor = new DocView { Dock = DockStyle.Fill, Visible = false };
             toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(0, 0, 0, 6) };
@@ -173,9 +177,11 @@ namespace Konbini.Notes
             backlinks = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = true, Padding = new Padding(0, 6, 0, 0) };
             emptyLbl = Theme.MutedLabel(""); emptyLbl.Dock = DockStyle.Fill; emptyLbl.AutoSize = false; emptyLbl.TextAlign = ContentAlignment.MiddleCenter;
             pane = new BlockPane();
+            inspector = new InspectorPanel(pane);
+            splitter = new InspectorSplitter { MinSize = Theme.Px(InspectorPanel.MinWidth), MinExtra = Theme.Px(220) };
             wordLbl = Theme.MutedLabel(""); wordLbl.Dock = DockStyle.Bottom; wordLbl.AutoSize = false; wordLbl.Height = Theme.Px(22); wordLbl.TextAlign = ContentAlignment.MiddleRight;
             wordTimer.Tick += delegate { wordTimer.Stop(); UpdateWords(); };
-            page.Controls.Add(editor); page.Controls.Add(pane); page.Controls.Add(emptyLbl); page.Controls.Add(backlinks); page.Controls.Add(wordLbl); page.Controls.Add(toolbar); page.Controls.Add(savedLbl); page.Controls.Add(titleLbl);
+            page.Controls.Add(editor); page.Controls.Add(splitter); page.Controls.Add(inspector); page.Controls.Add(emptyLbl); page.Controls.Add(backlinks); page.Controls.Add(wordLbl); page.Controls.Add(toolbar); page.Controls.Add(savedLbl); page.Controls.Add(titleLbl);
 
             kindBox = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = Theme.Px(130), Margin = new Padding(0, 3, 8, 2) };
             kindBox.Items.AddRange(KindNames); kindBox.SelectedIndex = 0;
@@ -191,7 +197,7 @@ namespace Konbini.Notes
             markBtn.Click += delegate { ShowColourGrid(true, markBtn); };
             Tool("Drawing", "Insert a drawing (or type / on an empty line)", editor.InsertDrawing, FontStyle.Regular);
             Tool("Board", "Insert a kanban board (or type / on an empty line)", editor.InsertBoard, FontStyle.Regular);
-            Tool("Blocks", "Insert a ready-made block: banner, callout, cards, pricing… (or type / on an empty line)", ShowGallery, FontStyle.Regular);
+            Tool("Blocks", "Insert a ready-made block: banner, callout, cards, pricing… (or type / on an empty line)", OpenInsert, FontStyle.Regular);
             Tool("Link", "Link to a web page or another note", AskLink, FontStyle.Regular);
             Tool("Clear", "Remove formatting from the selection", editor.ClearFormatting, FontStyle.Regular);
             var styleBtn = Tool("Note style ▾", "Font, size and colours of the whole note", null, FontStyle.Regular);
@@ -200,10 +206,21 @@ namespace Konbini.Notes
             exportBtn.Click += delegate { ExportMenu().Show(exportBtn, new Point(0, exportBtn.Height)); };
 
             editor.Changed += delegate { wordTimer.Stop(); wordTimer.Start(); dirty = true; savedLbl.Text = "Editing…"; saveTimer.Stop(); saveTimer.Start(); };
-            editor.SelectionChanged += delegate { SyncKind(); SyncFormatButtons(); pane.Sync(editor.SelectedHtmlData); };
+            editor.SelectionChanged += delegate { SyncKind(); SyncFormatButtons(); SyncInspector(); };
             editor.ImagePath = delegate(string rel) { try { return vault == null ? null : vault.Full(rel); } catch (Exception) { return null; } };
             editor.MyBlocks = delegate { return BlockLibrary.List(vault); };
-            editor.BlockGalleryRequested += ShowGallery;
+            editor.BlockGalleryRequested += OpenInsert;
+            editor.KeyDown += delegate(object s, KeyEventArgs e)
+            {   // Esc closes the inspector when the editor has nothing selected (a drawing or a text selection takes Esc first)
+                if (e.KeyCode == Keys.Escape && inspector.Visible && !editor.HasSelection && editor.ActiveDrawing == null) { CloseInspector(); e.Handled = true; }
+            };
+            inspector.CloseClicked += delegate { CloseInspector(); };
+            inspector.Gallery.Chosen += InsertBlock;
+            inspector.Gallery.DeleteMine = delegate(string n) { if (vault != null) BlockLibrary.Delete(vault, n); };
+            page.SizeChanged += delegate { FitInspector(); };
+            editor.SizeChanged += delegate { FitInspector(); };
+            editor.LocationChanged += delegate { FitInspector(); };
+            splitter.SplitterMoved += delegate { if (!overlayMode) SaveInspectorWidth(); };
             pane.PickColour = PickColour;
             pane.ImportImage = ImportImage;
             pane.Changed += delegate(BlockData d, string key) { int i = editor.SelectedHtmlIndex; if (i >= 0) editor.UpdateHtml(i, d, key); };
@@ -279,7 +296,7 @@ namespace Konbini.Notes
         {
             Flush();
             if (vault != null) { vault.Dispose(); vault = null; }
-            current = null; editor.Visible = false;
+            current = null; editor.Visible = false; HideInspector();
             if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
             {
                 try { vault = new Vault(root); vault.ChangedOutside += OnChangedOutside; vault.Watch(); }
@@ -681,7 +698,7 @@ namespace Konbini.Notes
             titleLbl.Text = none ? "Notes" : Path.GetFileNameWithoutExtension(current);
             emptyLbl.Text = vault == null ? "Choose a folder to keep your notes in: click \"Choose a vault folder\" at the top of the sidebar.\nNotes are plain Markdown files, so they also open in Obsidian and other apps."
                 : "Pick a note in the sidebar, or click New note.";
-            if (none) { savedLbl.Text = ""; backlinks.Controls.Clear(); }
+            if (none) { savedLbl.Text = ""; backlinks.Controls.Clear(); HideInspector(); }
         }
 
         public void Open(string rel)
@@ -703,7 +720,7 @@ namespace Konbini.Notes
             SelectCurrent();
             LoadBacklinks();
             SyncKind();
-            pane.Sync(editor.SelectedHtmlData);
+            SyncInspector();
             Raise();
             editor.Focus();
         }
@@ -954,15 +971,114 @@ namespace Konbini.Notes
             return rel;
         }
 
-        void ShowGallery()
+        // ================= inspector (insert a block / block properties) =================
+
+        /// <summary>The right-hand inspector. Public for tests.</summary>
+        public InspectorPanel Inspector { get { return inspector; } }
+        /// <summary>True while the inspector overlays the editor (a narrow page) instead of squeezing it. For tests.</summary>
+        public bool InspectorOverlays { get { return overlayMode; } }
+
+        /// <summary>Opens the inspector on the block gallery (the Blocks button and the / menu).</summary>
+        public void OpenInsert()
         {
             if (vault == null || current == null) return;
-            using (var g = new BlockGallery(editor.NoteText, editor.NotePage, editor.BlockAccent, editor.NoteFont, editor.NoteSize, editor.BlockImage, BlockLibrary.List(vault)))
-            {
-                g.DeleteMine = delegate(string n) { BlockLibrary.Delete(vault, n); };
-                if (g.ShowDialog(Sidebar.FindForm()) == DialogResult.OK && g.Chosen != null) editor.InsertHtml(g.Chosen);
-            }
+            insertOrigin = true;
+            inspector.SetMode(InspectorMode.Insert);
+            ShowInspector();
+            RefreshGallery();
+        }
+
+        void RefreshGallery()
+        {
+            if (vault == null) return;
+            inspector.Gallery.Setup(editor.NoteText, editor.NotePage, editor.BlockAccent, editor.NoteFont, editor.NoteSize, editor.BlockImage, BlockLibrary.List(vault));
+        }
+
+        void InsertBlock(BlockData d)
+        {
+            if (vault == null || current == null || d == null) return;
+            editor.InsertHtml(d);      // leaves the new block selected and gives the editor focus
+            SyncInspector();
+        }
+
+        void ShowInspector()
+        {
+            if (!inspector.Visible) inspector.Visible = true;
+            FitInspector();
+            page.PerformLayout();
+        }
+
+        void HideInspector()
+        {
+            insertOrigin = false;
+            inspector.Visible = false; splitter.Visible = false;
+        }
+
+        void CloseInspector()
+        {
+            HideInspector();
             editor.Focus();
+        }
+
+        /// <summary>Follows the editor's selection: a selected block opens Properties; with nothing selected, Properties closes
+        /// (or goes back to Insert if the user opened Insert).</summary>
+        void SyncInspector()
+        {
+            var d = current == null ? null : editor.SelectedHtmlData;
+            if (d != null)
+            {
+                if (!inspector.Visible) ShowInspector();
+                if (inspector.Mode != InspectorMode.Properties) inspector.SetMode(InspectorMode.Properties);
+                pane.Sync(d);
+                inspector.SetMode(InspectorMode.Properties);
+                return;
+            }
+            pane.Sync(null);
+            if (inspector.Visible && inspector.Mode == InspectorMode.Properties)
+            {
+                if (insertOrigin && current != null) OpenInsert(); else HideInspector();
+            }
+        }
+
+        /// <summary>Docks the inspector (with its splitter) at the right, or lays it over the editor's right side when the page is narrow.</summary>
+        void FitInspector()
+        {
+            if (fitting || page == null || inspector == null) return;
+            fitting = true;
+            try
+            {
+                bool show = inspector.Visible;
+                bool overlay = page.ClientSize.Width < Theme.Px(720);
+                int w = InspectorPanel.ScaledWidth(Settings.NotesInspectorWidth);
+                splitter.Visible = show && !overlay;
+                if (overlay)
+                {
+                    w = Math.Max(Theme.Px(200), Math.Min(w, page.ClientSize.Width - Theme.Px(40)));
+                    if (inspector.Dock != DockStyle.None) inspector.Dock = DockStyle.None;
+                    if (show) inspector.Bounds = new Rectangle(editor.Right - w, editor.Top, w, Math.Max(10, editor.Height));
+                    if (page.Controls.GetChildIndex(inspector) != 0) inspector.BringToFront();
+                    overlayMode = true;
+                }
+                else
+                {
+                    if (overlayMode || inspector.Dock != DockStyle.Right)
+                    {
+                        inspector.Dock = DockStyle.Right;
+                        page.Controls.SetChildIndex(editor, 0); page.Controls.SetChildIndex(splitter, 1); page.Controls.SetChildIndex(inspector, 2);
+                        overlayMode = false;
+                    }
+                    if (inspector.Width != w) inspector.Width = w;
+                }
+            }
+            finally { fitting = false; }
+        }
+
+        void SaveInspectorWidth()
+        {
+            int w = Math.Max(Theme.Px(InspectorPanel.MinWidth), Math.Min(Theme.Px(InspectorPanel.MaxWidth), inspector.Width));
+            if (w != inspector.Width) inspector.Width = w;
+            Settings.NotesInspectorWidth = InspectorPanel.UnscaledWidth(w);
+            Settings.SaveQuietly();
         }
 
         void SaveMine()
@@ -970,7 +1086,7 @@ namespace Konbini.Notes
             var d = editor.SelectedHtmlData; if (d == null || vault == null) return;
             var name = Prompt.Ask(Sidebar.FindForm(), "Save as my block", "Name:", d.T.Name);
             if (name == null) return;
-            try { var n = BlockLibrary.Save(vault, name, d); savedLbl.Text = "Saved \"" + n + "\" in My blocks."; }
+            try { var n = BlockLibrary.Save(vault, name, d); savedLbl.Text = "Saved \"" + n + "\" in My blocks."; if (inspector.Visible && inspector.Mode == InspectorMode.Insert) RefreshGallery(); }
             catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; MessageBox.Show(Sidebar.FindForm(), "Couldn't save the block: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 

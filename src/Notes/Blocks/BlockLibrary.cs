@@ -83,50 +83,95 @@ namespace Konbini.Notes
         }
     }
 
-    /// <summary>The block gallery: every block type (and the user's own) drawn by the same renderer the note uses.</summary>
-    public class BlockGallery : Form
+    /// <summary>The block gallery as a control (it lives in the Notes inspector): every block type, and the user's own, drawn by the same
+    /// renderer the note uses, in a wrapping grid that never scrolls sideways. Clicking a preview raises <see cref="Chosen"/>.</summary>
+    public class BlockGalleryView : Panel
     {
-        public BlockData Chosen;
+        /// <summary>The user picked a block (a copy of its data).</summary>
+        public event Action<BlockData> Chosen;
         /// <summary>Set when the user deletes one of "My blocks" (the name).</summary>
         public Action<string> DeleteMine;
 
         readonly FlowLayoutPanel flow;
-        readonly RenderEnv env;
-        readonly Color accent;
         readonly List<Bitmap> bitmaps = new List<Bitmap>();
+        readonly System.Windows.Forms.Timer refit = new System.Windows.Forms.Timer { Interval = 120 };
+        RenderEnv env;
+        Color accent;
+        List<KeyValuePair<string, BlockData>> mine;
+        int builtAvail;
 
-        public BlockGallery(Color text, Color page, Color accent, string family, float size, Func<string, Bitmap> image,
-            List<KeyValuePair<string, BlockData>> mine)
+        public BlockGalleryView()
         {
-            this.accent = accent;
-            Text = "Insert a block"; StartPosition = FormStartPosition.CenterParent; ShowInTaskbar = false; MinimizeBox = MaximizeBox = false;
-            FormBorderStyle = FormBorderStyle.Sizable; ClientSize = new Size(760, 600); MinimumSize = new Size(420, 360);
-            float sc = Math.Max(1f, DeviceDpi / 96f);
-            env = new RenderEnv { Family = family, BaseSize = size, Text = text, Page = page, Accent = accent, Scale = sc, Image = image };
-            flow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true, Padding = new Padding(12) };
+            Dock = DockStyle.Fill; Tag = "gallery";
+            flow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(Theme.Px(6), Theme.Px(4), Theme.Px(2), Theme.Px(8)) };
             Controls.Add(flow);
-            foreach (var t in BlockTypes.All) AddTile(t.Name, t.Desc, BlockData.New(t), null);
-            if (mine != null && mine.Count > 0)
-            {
-                var hd = Theme.MutedLabel("My blocks (right-click to delete)"); hd.AutoSize = false; hd.Height = 26; hd.Width = 700; hd.Margin = new Padding(4, 14, 0, 2); hd.Font = Theme.Bold;
-                flow.Controls.Add(hd); flow.SetFlowBreak(hd, true);
-                foreach (var kv in mine) AddTile(kv.Key, kv.Value.T.Name, kv.Value, kv.Key);
-            }
-            Theme.Apply(this);
-            BackColor = Theme.Bg;
-            flow.BackColor = Theme.Bg;
-            KeyPreview = true;
-            KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); };
-            Resize += delegate { foreach (Control c in flow.Controls) if (c is Label) c.Width = Math.Max(200, flow.ClientSize.Width - 30); };
+            SlimScrolling.Attach(flow, true);
+            flow.ClientSizeChanged += delegate { refit.Stop(); refit.Start(); };
+            refit.Tick += delegate { refit.Stop(); if (env != null && Math.Abs(Avail() - builtAvail) > 6) Rebuild(); };
         }
 
-        void AddTile(string name, string desc, BlockData d, string mineName)
+        /// <summary>Gives the gallery the note's look (so previews match what lands in the note) and the user's own blocks, and redraws it.</summary>
+        public void Setup(Color text, Color page, Color accent, string family, float size, Func<string, Bitmap> image, List<KeyValuePair<string, BlockData>> mine)
+        {
+            this.accent = accent; this.mine = mine;
+            if (env != null) env.Dispose();
+            env = new RenderEnv { Family = family, BaseSize = size, Text = text, Page = page, Accent = accent, Scale = Math.Max(1f, DeviceDpi / 96f) * Settings.TextScale / 100f, Image = image };
+            BackColor = Theme.Bg; flow.BackColor = Theme.Bg;
+            Rebuild();
+        }
+
+        /// <summary>Number of preview tiles shown (block types plus My blocks). For tests.</summary>
+        public int TileCount { get { int n = 0; foreach (Control c in flow.Controls) if (c.Tag as string == "tile") n++; return n; } }
+
+        /// <summary>Raises <see cref="Chosen"/> for the tile at this index, as a click would. For tests.</summary>
+        public void ChooseTile(int index)
+        {
+            int n = 0;
+            foreach (Control c in flow.Controls)
+                if (c.Tag as string == "tile") { if (n++ == index) { var td = c as GalleryTile; if (td != null) Raise(td.Data); return; } }
+        }
+
+        void Raise(BlockData d) { var h = Chosen; if (h != null) h(d.Clone()); }
+
+        int Avail() { return flow.ClientSize.Width - flow.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - Theme.Px(4); }
+
+        sealed class GalleryTile : Panel { public BlockData Data; }
+
+        void Rebuild()
+        {
+            if (env == null) return;
+            int avail = Avail();
+            if (avail < Theme.Px(120)) return;            // not laid out yet; the resize timer calls back
+            builtAvail = avail;
+            flow.SuspendLayout();
+            var old = new List<Control>(); foreach (Control c in flow.Controls) old.Add(c);
+            flow.Controls.Clear();
+            foreach (var c in old) c.Dispose();
+            foreach (var b in bitmaps) b.Dispose();
+            bitmaps.Clear();
+            int margin = Theme.Px(5), minTile = Theme.Px(210);
+            int cols = Math.Max(1, avail / (minTile + margin * 2));
+            int tileW = avail / cols - margin * 2;
+            foreach (var t in BlockTypes.All) AddTile(t.Name, t.Desc, BlockData.New(t), null, tileW, margin);
+            if (mine != null && mine.Count > 0)
+            {
+                var hd = Theme.MutedLabel("My blocks (right-click to delete)"); hd.AutoSize = false; hd.Height = Theme.Px(26); hd.Width = avail; hd.Margin = new Padding(margin, Theme.Px(12), 0, 2); hd.Font = Theme.Bold;
+                flow.Controls.Add(hd); flow.SetFlowBreak(hd, true);
+                foreach (var kv in mine) AddTile(kv.Key, kv.Value.T.Name, kv.Value, kv.Key, tileW, margin);
+            }
+            Theme.Apply(flow);
+            flow.BackColor = Theme.Bg;
+            flow.ResumeLayout();
+        }
+
+        void AddTile(string name, string desc, BlockData d, string mineName, int tileW, int margin)
         {
             float sc = env.Scale;
-            int w = (int)(340 * sc);
-            Bitmap bmp = Render(d, w);
+            int pad = Theme.Px(6);
+            Bitmap bmp = Render(d, Math.Max(40, tileW - pad * 2));
             bitmaps.Add(bmp);
-            var tile = new Panel { Width = bmp.Width + 12, Height = bmp.Height + (int)(46 * sc), Margin = new Padding(6), Cursor = Cursors.Hand, Tag = "tile" };
+            int textH = Theme.Px(40);
+            var tile = new GalleryTile { Data = d, Width = bmp.Width + pad * 2, Height = bmp.Height + pad * 2 + textH, Margin = new Padding(margin), Cursor = Cursors.Hand, Tag = "tile" };
             tile.Paint += delegate(object s, PaintEventArgs e)
             {
                 var g = e.Graphics;
@@ -137,21 +182,23 @@ namespace Konbini.Notes
                     using (var br = new SolidBrush(env.Page)) g.FillPath(br, path);
                     using (var p = new Pen(hot ? Theme.Accent : Theme.Border, hot ? 2 : 1)) g.DrawPath(p, path);
                 }
-                g.DrawImage(bmp, 6, 6);
-                TextRenderer.DrawText(g, name, Theme.Bold, new Rectangle(8, bmp.Height + 10, tile.Width - 16, (int)(20 * sc)), env.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-                TextRenderer.DrawText(g, desc, Theme.Body, new Rectangle(8, bmp.Height + 10 + (int)(18 * sc), tile.Width - 16, (int)(18 * sc)), Color.FromArgb(150, env.Text), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                g.DrawImage(bmp, pad, pad);
+                int ty = bmp.Height + pad + Theme.Px(4);
+                TextRenderer.DrawText(g, name, Theme.Bold, new Rectangle(pad + 2, ty, tile.Width - pad * 2 - 4, Theme.Px(18)), env.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, desc, Theme.Body, new Rectangle(pad + 2, ty + Theme.Px(17), tile.Width - pad * 2 - 4, Theme.Px(18)), Color.FromArgb(150, env.Text), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
             };
             tile.MouseEnter += delegate { tile.Invalidate(); };
             tile.MouseLeave += delegate { tile.Invalidate(); };
             tile.MouseUp += delegate(object s, MouseEventArgs e)
             {
-                if (e.Button == MouseButtons.Left) { Chosen = d.Clone(); DialogResult = DialogResult.OK; Close(); }
+                if (e.Button == MouseButtons.Left) Raise(d);
                 else if (e.Button == MouseButtons.Right && mineName != null)
                 {
                     var m = Theme.Menu();
                     Theme.MarkDanger(m.Items.Add("Delete \"" + mineName + "\"", null, delegate
                     {
                         var h = DeleteMine; if (h != null) h(mineName);
+                        if (mine != null) mine.RemoveAll(kv => kv.Key == mineName);
                         flow.Controls.Remove(tile); tile.Dispose();
                     }));
                     m.Show(tile, e.Location);
@@ -176,7 +223,7 @@ namespace Konbini.Notes
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { foreach (var b in bitmaps) b.Dispose(); bitmaps.Clear(); env.Dispose(); }
+            if (disposing) { refit.Dispose(); foreach (var b in bitmaps) b.Dispose(); bitmaps.Clear(); if (env != null) env.Dispose(); env = null; }
             base.Dispose(disposing);
         }
     }

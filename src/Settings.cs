@@ -26,6 +26,8 @@ namespace Konbini
         public static string BgModel = "";   // "" = use the model recommended for this PC
         /// <summary>Notes workspace: the vault folder ("" = none picked yet) and the workspace shown last ("tools" or "notes").</summary>
         public static string NotesVault = "", LastWorkspace = "tools";
+        /// <summary>Width of the Notes inspector (blocks gallery / properties) at 100% text size; the page scales it.</summary>
+        public static int NotesInspectorWidth = 300;
         /// <summary>Name used to turn the Notes workspace on or off (it starts off, like a DefaultOff tool).</summary>
         public const string NotesName = "Notes workspace";
         public static Rectangle LastBounds = Rectangle.Empty;   // restored size/position, for SizeRemember
@@ -70,6 +72,7 @@ namespace Konbini
                     else if (k == "defaultView" && (v == ViewList || v == ViewThumbnails)) DefaultView = v;
                     else if (k == "bgModel" && System.Text.RegularExpressions.Regex.IsMatch(v, "^[a-z]{1,16}$")) BgModel = v;
                     else if (k == "notesVault") NotesVault = v;
+                    else if (k == "notesInspectorWidth") { int iw; if (int.TryParse(v, out iw) && iw >= 240 && iw <= 480) NotesInspectorWidth = iw; }
                     else if (k == "lastWorkspace" && (v == "tools" || v == "notes")) LastWorkspace = v;
                     else if (k == "windowSize" && (v == SizeLarge || v == SizeMedium || v == SizeMaximized || v == SizeRemember)) WindowSize = v;
                     else if (k == "textScale") { int ts; if (int.TryParse(v, out ts) && Array.IndexOf(TextScales, ts) >= 0) TextScale = TextScaleNext = ts; }
@@ -102,7 +105,7 @@ namespace Konbini
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-                File.WriteAllLines(FilePath, new[] { "theme=" + ThemeMode, "defaultView=" + DefaultView, "windowSize=" + WindowSize, "textScale=" + TextScaleNext, "bgModel=" + BgModel, "notesVault=" + NotesVault, "lastWorkspace=" + LastWorkspace,
+                File.WriteAllLines(FilePath, new[] { "theme=" + ThemeMode, "defaultView=" + DefaultView, "windowSize=" + WindowSize, "textScale=" + TextScaleNext, "bgModel=" + BgModel, "notesVault=" + NotesVault, "notesInspectorWidth=" + NotesInspectorWidth, "lastWorkspace=" + LastWorkspace,
                     "lastBounds=" + LastBounds.X + "," + LastBounds.Y + "," + LastBounds.Width + "," + LastBounds.Height,
                     "lastMaximized=" + (LastMaximized ? "1" : "0"), "disabledTools=" + string.Join("|", DisabledTools.OrderBy(n => n).ToArray()), "enabledTools=" + string.Join("|", EnabledTools.OrderBy(n => n).ToArray()),
                     "favoriteTools=" + string.Join("|", FavoriteTools.ToArray()), "freeGameStores=" + string.Join("|", FreeGameStores.OrderBy(n => n).ToArray()) });
