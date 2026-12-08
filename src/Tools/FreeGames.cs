@@ -242,7 +242,7 @@ namespace Konbini
             grid.ResumeLayout();
             SizeTiles();
             double worth = live.Where(GamerPower.IsGame).Sum(g => g.WorthValue);
-            status.Text = Shown.Count == 0 ? (all.Count == 0 ? "No giveaways right now." : (tab == 0 ? "No paid games are free on the picked stores right now." : tab == 1 ? "No free releases on the picked stores right now." : "No upcoming free games announced for the picked stores. Epic usually announces next week's games each Thursday.") + (Settings.FreeGameStores.Count > 0 ? " Try All stores." : ""))
+            status.Text = Shown.Count == 0 ? (all.Count == 0 ? "No giveaways right now. Press Refresh to check again." : (tab == 0 ? "No paid games are free on the picked stores right now." : tab == 1 ? "No free releases on the picked stores right now." : "No upcoming free games announced for the picked stores. Epic usually announces next week's games each Thursday.") + (Settings.FreeGameStores.Count > 0 ? " Try All stores." : ""))
                 : live.Count + (live.Count == 1 ? " giveaway" : " giveaways") + (endedCount > 0 ? " (+" + endedCount + " ended)" : "") + (worth >= 1 ? " · about $" + Math.Round(worth).ToString("N0") + " of games" : "")
                   + " · click one to open it in your browser and claim it on the store. Listings from GamerPower.";
             if (tab == 2 && Shown.Count > 0)
