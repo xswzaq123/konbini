@@ -43,8 +43,19 @@ namespace Konbini.Notes
 
         static readonly string[] KindNames = { "Text", "Heading 1", "Heading 2", "Heading 3", "Bullet list", "Numbered list", "To-do list", "Quote", "Code" };
         static readonly BlockKind[] Kinds = { BlockKind.Paragraph, BlockKind.Heading1, BlockKind.Heading2, BlockKind.Heading3, BlockKind.Bullet, BlockKind.Numbered, BlockKind.Todo, BlockKind.Quote, BlockKind.Code };
-        static readonly Color[] TextColours = { Color.FromArgb(220, 38, 38), Color.FromArgb(234, 88, 12), Color.FromArgb(202, 138, 4), Color.FromArgb(22, 163, 74), Color.FromArgb(13, 148, 136), Color.FromArgb(37, 99, 235), Color.FromArgb(124, 58, 237), Color.FromArgb(219, 39, 119), Color.FromArgb(107, 114, 128) };
-        static readonly Color[] Highlights = { Color.FromArgb(255, 235, 59), Color.FromArgb(187, 247, 208), Color.FromArgb(191, 219, 254), Color.FromArgb(251, 207, 232), Color.FromArgb(254, 215, 170), Color.FromArgb(221, 214, 254) };
+        static readonly Color[] TextColours =
+        {
+            Color.FromArgb(220, 38, 38), Color.FromArgb(234, 88, 12), Color.FromArgb(202, 138, 4), Color.FromArgb(101, 163, 13), Color.FromArgb(22, 163, 74), Color.FromArgb(13, 148, 136), Color.FromArgb(14, 165, 233), Color.FromArgb(37, 99, 235),
+            Color.FromArgb(79, 70, 229), Color.FromArgb(124, 58, 237), Color.FromArgb(192, 38, 211), Color.FromArgb(219, 39, 119), Color.FromArgb(153, 27, 27), Color.FromArgb(146, 64, 14), Color.FromArgb(107, 114, 128), Color.FromArgb(71, 85, 105), Color.FromArgb(17, 24, 39)
+        };
+        static readonly string[] TextColourNames = { "Red", "Orange", "Amber", "Lime", "Green", "Teal", "Sky", "Blue", "Indigo", "Purple", "Fuchsia", "Pink", "Dark red", "Brown", "Grey", "Slate", "Black" };
+        static readonly Color[] Highlights =
+        {
+            Color.FromArgb(255, 235, 59), Color.FromArgb(187, 247, 208), Color.FromArgb(191, 219, 254), Color.FromArgb(251, 207, 232), Color.FromArgb(254, 215, 170),
+            Color.FromArgb(221, 214, 254), Color.FromArgb(153, 246, 228), Color.FromArgb(254, 202, 202), Color.FromArgb(229, 231, 235), Color.FromArgb(217, 249, 157)
+        };
+        static readonly string[] HighlightNames = { "Yellow", "Green", "Blue", "Pink", "Orange", "Purple", "Teal", "Red", "Grey", "Lime" };
+        static readonly List<Color> recentColours = new List<Color>();   // custom colours picked this session (newest first)
         static readonly string[] Fonts = { "Segoe UI", "Calibri", "Georgia", "Cambria", "Verdana", "Consolas" };
 
         public NotesWorkspace()
@@ -175,9 +186,9 @@ namespace Konbini.Notes
             strikeBtn = Tool("S", "Strikethrough (Ctrl+Shift+X)", editor.ToggleStrike, FontStyle.Strikeout);
             codeBtn = Tool("</>", "Inline code (Ctrl+E)", editor.ToggleCode, FontStyle.Regular);
             var colourBtn = colourBtn0 = Tool("A ▾", "Text colour", null, FontStyle.Bold);
-            colourBtn.Click += delegate { ColourMenu(false).Show(colourBtn, new Point(0, colourBtn.Height)); };
+            colourBtn.Click += delegate { ShowColourGrid(false, colourBtn); };
             var markBtn = markBtn0 = Tool("Highlight ▾", "Highlight (Ctrl+Shift+H)", null, FontStyle.Regular);
-            markBtn.Click += delegate { ColourMenu(true).Show(markBtn, new Point(0, markBtn.Height)); };
+            markBtn.Click += delegate { ShowColourGrid(true, markBtn); };
             Tool("Drawing", "Insert a drawing (or type / on an empty line)", editor.InsertDrawing, FontStyle.Regular);
             Tool("Board", "Insert a kanban board (or type / on an empty line)", editor.InsertBoard, FontStyle.Regular);
             Tool("Blocks", "Insert a ready-made block: banner, callout, cards, pricing… (or type / on an empty line)", ShowGallery, FontStyle.Regular);
@@ -852,21 +863,48 @@ namespace Konbini.Notes
             return b;
         }
 
-        ContextMenuStrip ColourMenu(bool highlight)
+        static List<Color> RecentColours()
         {
-            var m = Theme.Menu();
-            m.Items.Add(highlight ? "No highlight" : "Default colour", null, delegate { if (highlight) editor.SetHighlight(null); else editor.SetForeColor(null); editor.Focus(); });
-            foreach (var c in highlight ? Highlights : TextColours)
+            var l = new List<Color>(recentColours);
+            try { foreach (var c in Konbini.Colours.ColourDialog.RecentColours()) if (!l.Exists(x => (x.ToArgb() & 0xFFFFFF) == (c.ToArgb() & 0xFFFFFF))) l.Add(c); }
+            catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; }
+            if (l.Count > 6) l.RemoveRange(6, l.Count - 6);
+            return l;
+        }
+
+        static void RememberColour(Color c)
+        {
+            recentColours.RemoveAll(x => (x.ToArgb() & 0xFFFFFF) == (c.ToArgb() & 0xFFFFFF));
+            recentColours.Insert(0, c);
+            if (recentColours.Count > 6) recentColours.RemoveRange(6, recentColours.Count - 6);
+        }
+
+        void ApplyColour(bool highlight, Color? c)
+        {
+            if (highlight) editor.SetHighlight(c); else editor.SetForeColor(c);
+        }
+
+        /// <summary>The colour chooser for the text colour (or the highlight): a grid of squares applied to the editor's selection.
+        /// Not yet in a window; <see cref="ShowColourGrid"/> pops it up. Public for tests.</summary>
+        public ColourGrid BuildColourGrid(bool highlight)
+        {
+            var g = new ColourGrid(highlight ? "None" : "Default", highlight ? Highlights : TextColours, highlight ? HighlightNames : TextColourNames, highlight ? 6 : 9, RecentColours());
+            var st = editor.CurrentStyle;
+            g.Current = highlight ? st.Back : st.Fore;
+            g.Picked += delegate(Color? c) { ApplyColour(highlight, c); };
+            g.MoreRequested += delegate
             {
-                var col = c;
-                m.Items.Add(MarkdownIO.HexOf(c), Swatch(c), delegate { if (highlight) editor.SetHighlight(col); else editor.SetForeColor(col); editor.Focus(); });
-            }
-            m.Items.Add("Other colour…", null, delegate
-            {
-                var c = PickColour(null); if (!c.HasValue) return;
-                if (highlight) editor.SetHighlight(c); else editor.SetForeColor(c); editor.Focus();
-            });
-            return m;
+                var start = g.Current;
+                ColourPopup.Dismiss(g);
+                var c = PickColour(start); if (!c.HasValue) return;
+                RememberColour(c.Value); ApplyColour(highlight, c); editor.Focus();
+            };
+            return g;
+        }
+
+        void ShowColourGrid(bool highlight, Control anchor)
+        {
+            ColourPopup.Show(anchor, new Point(0, anchor.Height), BuildColourGrid(highlight), delegate { editor.Focus(); });
         }
 
         Color? PickColour(Color? start)

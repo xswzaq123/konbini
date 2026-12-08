@@ -174,6 +174,9 @@ namespace Konbini.Colours
             return Color.FromArgb(B(r), B(g), B(b));
         }
 
+        /// <summary>The recently picked colours (newest first), for quick-pick grids.</summary>
+        public static List<Color> RecentColours() { return LoadRecent(); }
+
         static List<Color> LoadRecent()
         {
             var list = new List<Color>();

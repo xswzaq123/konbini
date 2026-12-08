@@ -57,6 +57,7 @@ namespace Konbini.Notes
             c.Redraw = delegate { Invalidate(); };
             c.Resized = delegate { if (canvas == null) return; canvas.Block.Version++; Relayout(); Invalidate(); };
             c.ShowMenu = delegate(ContextMenuStrip menu, Point at) { menu.Show(this, at); };
+            c.ShowGrid = delegate(ColourGrid grid, Point at) { ColourPopup.Show(this, at, grid, delegate { Focus(); }); };
             c.PickColour = delegate
             {
                 return Konbini.Colours.ColourDialog.Pick(FindForm(), null);

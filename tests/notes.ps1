@@ -532,6 +532,36 @@ try {
     Check "toolbar B and I show active with no selection" ($ws.FormatActive('bold') -and $ws.FormatActive('italic') -and -not $ws.FormatActive('strike'))
     $ed.ToggleBold()
     Check "toolbar B goes inactive when toggled off" (-not $ws.FormatActive('bold') -and $ws.FormatActive('italic'))
+    # colour grid: squares without hex text; picking applies the colour; the applied colour is ticked
+    $ed.SelectAll()
+    $cg = $ws.BuildColourGrid($false)
+    $hexy = @(@($cg.Labels) + @($cg.CellNames) | Where-Object { $_ -match '#?[0-9a-fA-F]{6}\b' -or $_ -match '^#' })
+    Check "text colour grid: Default + about 16 colours, no hex labels" ($cg.CellNames[0] -eq 'Default' -and $cg.SquareCount -ge 17 -and $hexy.Count -eq 0)
+    $null = $cg.ActivateNamed('Red')
+    Check "picking Red in the grid colours the selection" ($ed.CurrentStyle.Fore.R -eq 220 -and $ed.CurrentStyle.Fore.G -eq 38)
+    $cg2 = $ws.BuildColourGrid($false)
+    Check "the colour already applied carries the tick" ($cg2.IsTicked(1) -and -not $cg2.IsTicked(2))
+    $null = $cg2.ActivateNamed('Default')
+    Check "the Default square clears the colour" ($ed.CurrentStyle.Fore -eq $null)
+    $hg = $ws.BuildColourGrid($true)
+    Check "highlight grid: None + about 10 soft colours" ($hg.CellNames[0] -eq 'None' -and $hg.SquareCount -ge 11 -and $hg.SquareCount -le 13)
+    $null = $hg.ActivateNamed('Yellow')
+    Check "picking Yellow highlights the selection" ($ed.CurrentStyle.Back.R -eq 255 -and $ed.CurrentStyle.Back.G -eq 235)
+    $null = $hg.ActivateNamed('None')
+    Check "the None square removes the highlight" ($ed.CurrentStyle.Back -eq $null)
+    $cg.Dispose(); $cg2.Dispose(); $hg.Dispose()
+    # the popup: opens as one window, Esc closes and disposes it, focus goes back to the editor
+    $forms0 = [Windows.Forms.Application]::OpenForms.Count
+    $ws.GetType().GetMethod('ShowColourGrid', $NI).Invoke($ws, @($false, $ws.GetType().GetField('colourBtn0', $NI).GetValue($ws))) | Out-Null; Pump 200
+    $pop = @([Windows.Forms.Application]::OpenForms | Where-Object { $_.GetType().Name -eq 'PopupForm' })
+    Check "the colour button opens the grid popup" ($pop.Count -eq 1)
+    if ($pop.Count -eq 1) {
+      $pg = $pop[0].Controls[0]
+      Check "the popup hosts a ColourGrid" ($pg.GetType().Name -eq 'ColourGrid')
+      $null = $pg.HandleKey('Down'); $null = $pg.HandleKey('Escape'); Pump 300
+      Check "Esc closes and disposes the popup" ($pop[0].IsDisposed -and [Windows.Forms.Application]::OpenForms.Count -eq $forms0)
+    }
+    $ed.SelectAll(); $ed.SetForeColor($null); $ed.SetHighlight($null)
     $dash = [string][char]0x2014; $mid = [string][char]0xB7
     Pump 500
     Check "word count shows words and characters" ($ws.WordCountText -eq "1 word $mid 5 characters")

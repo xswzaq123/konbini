@@ -176,6 +176,8 @@ namespace Konbini.Notes
         public Action<string> BeginEdit;
         public Action Commit, Redraw, Resized;
         public Action<ContextMenuStrip, Point> ShowMenu;
+        /// <summary>Shows a colour grid under the toolbar button (the host opens it as a popup).</summary>
+        public Action<ColourGrid, Point> ShowGrid;
         public Func<Color?> PickColour;
         public Action<string> Tip;
         public Rectangle Area;           // the canvas in the host's client coordinates; the host sets it before each call
@@ -880,13 +882,6 @@ namespace Konbini.Notes
         };
         static readonly string[] PaletteNames = { "Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "Pink", "Grey", "Black", "White" };
 
-        static Bitmap Swatch(Color c)
-        {
-            var b = new Bitmap(16, 16);
-            using (var g = Graphics.FromImage(b)) { g.Clear(c); using (var p = new Pen(Color.FromArgb(110, 128, 128, 128))) g.DrawRectangle(p, 0, 0, 15, 15); }
-            return b;
-        }
-
         void BarClick(Btn b)
         {
             if (b.Id.StartsWith("tool:"))
@@ -910,19 +905,23 @@ namespace Konbini.Notes
 
         void ShowColourMenu(Point at, bool fill)
         {
-            var m = Theme.Menu(); m.ShowImageMargin = true;
-            m.Items.Add(fill ? "No fill" : "Automatic (the note's text colour)", null, delegate { SetStyle(fill ? null : "auto", fill ? "" : null, null); });
-            for (int i = 0; i < Palette.Length; i++)
+            if (ShowGrid == null) return;
+            var g = new ColourGrid(fill ? "No fill" : "Automatic", Palette, PaletteNames, 6, null);
+            var it = SelectedItem;
+            string cur = it != null ? (fill ? it.Fill : it.Stroke) : (fill ? FillColour : Colour);
+            g.Current = !string.IsNullOrEmpty(cur) && Pal.IsHex(cur) ? (Color?)Pal.Parse(cur, Color.Gray) : null;
+            g.Picked += delegate(Color? c)
             {
-                var c = Palette[i];
-                m.Items.Add(PaletteNames[i], Swatch(c), delegate { if (fill) SetStyle(null, DrawModel.Hex(c), null); else SetStyle(DrawModel.Hex(c), null, null); });
-            }
-            m.Items.Add("Other colour…", null, delegate
+                if (!c.HasValue) SetStyle(fill ? null : "auto", fill ? "" : null, null);
+                else if (fill) SetStyle(null, DrawModel.Hex(c.Value), null); else SetStyle(DrawModel.Hex(c.Value), null, null);
+            };
+            g.MoreRequested += delegate
             {
+                ColourPopup.Dismiss(g);
                 var c = PickColour == null ? null : PickColour(); if (!c.HasValue) return;
                 if (fill) SetStyle(null, DrawModel.Hex(c.Value), null); else SetStyle(DrawModel.Hex(c.Value), null, null);
-            });
-            if (ShowMenu != null) ShowMenu(m, at);
+            };
+            ShowGrid(g, at);
         }
 
         void ShowWidthMenu(Point at)
