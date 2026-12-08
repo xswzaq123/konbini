@@ -1150,6 +1150,37 @@ namespace Konbini
         /// instead of the box; the box keeps its events and text.</summary>
         public static InputFrame Frame(TextBox tb) { return new InputFrame(tb); }
 
+        /// <summary>Gives every single-line TextBox under root (that sits in a table or flow layout) the rounded
+        /// InputFrame, in its place, at the control height. The boxes stay the same objects, so fields and lookups still work.</summary>
+        public static void FrameBoxes(Control root)
+        {
+            var found = new List<TextBox>();
+            Action<Control> walk = null;
+            walk = c =>
+            {
+                foreach (Control k in c.Controls)
+                {
+                    var tb = k as TextBox;
+                    if (tb != null && !tb.Multiline && (c is TableLayoutPanel || c is FlowLayoutPanel)) found.Add(tb);
+                    else if (!(k is InputFrame) && !(k is NumBox)) walk(k);
+                }
+            };
+            walk(root);
+            foreach (var tb in found)
+            {
+                var parent = tb.Parent; var tlp = parent as TableLayoutPanel;
+                int col = 0, row = 0, cs = 1, rs = 1;
+                if (tlp != null) { col = tlp.GetColumn(tb); row = tlp.GetRow(tb); cs = tlp.GetColumnSpan(tb); rs = tlp.GetRowSpan(tb); }
+                int idx = parent.Controls.GetChildIndex(tb);
+                var f = new InputFrame(tb);
+                f.Anchor = tb.Anchor; tb.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+                f.Height = Math.Max(Theme.ControlHeight, tb.Height + Theme.Space(2));
+                parent.Controls.Add(f);
+                parent.Controls.SetChildIndex(f, idx);
+                if (tlp != null) { tlp.SetCellPosition(f, new TableLayoutPanelCellPosition(col, row)); tlp.SetColumnSpan(f, cs); tlp.SetRowSpan(f, rs); }
+            }
+        }
+
         /// <summary>Grey placeholder text shown while the box is empty.</summary>
         public static void Cue(TextBox tb, string cue)
         {

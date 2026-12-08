@@ -140,6 +140,7 @@ namespace Konbini
             copyBtn.Click += delegate { Copy(); };
             Disposed += delegate { redraw.Dispose(); if (logo != null) logo.Dispose(); var o = preview.Image; preview.Image = null; if (o != null) o.Dispose(); };
 
+            Ui.FrameBoxes(this);
             Theme.Apply(this);
             foreach (var b in new[] { forePick, backPick, logoBtn, logoClear, savePng, saveSvg, copyBtn })
             {

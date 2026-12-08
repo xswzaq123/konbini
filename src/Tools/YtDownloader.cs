@@ -181,6 +181,7 @@ namespace Konbini
             quality.Enabled = downloadBtn.Enabled = downloadBtn.Visible = true;
             openBtn.Visible = false; bar.Value = 0;
             status.Text = "";
+            Ui.FrameBoxes(this);
             Theme.Apply(this);
         }
 

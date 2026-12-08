@@ -223,6 +223,7 @@ namespace Konbini
                 DragDrop += (s, e) => { var f = e.Data.GetData(DataFormats.FileDrop) as string[]; if (f != null) AddFiles(f); };
             }
             Disposed += delegate { redraw.Dispose(); if (source != null) source.Dispose(); if (master != null) master.Dispose(); var o = sourceBox.Image; sourceBox.Image = null; if (o != null) o.Dispose(); };
+            Ui.FrameBoxes(this);
             Theme.Apply(this);
             // Buttons beside inputs match their height, with room for descenders.
             foreach (var b in new[] { openBtn, bgPick, textPick, makeBtn, openFolderBtn, copyHtmlBtn })

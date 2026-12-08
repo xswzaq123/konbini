@@ -350,6 +350,7 @@ namespace Konbini
                 DragEnter += (s, e) => { e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; };
                 DragDrop += (s, e) => { var f = e.Data.GetData(DataFormats.FileDrop) as string[]; if (f != null) AddFiles(f); };
             }
+            Ui.FrameBoxes(this);
             Theme.Apply(this);
             Settings.Changed += OnThemeChanged;
             Disposed += delegate { Settings.Changed -= OnThemeChanged; recentTip.Dispose(); formatTip.Dispose(); if (image != null) image.Dispose(); var old = picture.Image; picture.Image = null; if (old != null) old.Dispose(); };
