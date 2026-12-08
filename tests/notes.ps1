@@ -6,6 +6,8 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $asm = [Reflection.Assembly]::LoadFile((Resolve-Path "$PSScriptRoot\..\dist\Konbini.exe"))
 function Pump($ms) { $sw = [Diagnostics.Stopwatch]::StartNew(); while ($sw.ElapsedMilliseconds -lt $ms) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 15 } }
 $fail = 0
+$ShellT = $asm.GetType('Konbini.Shell'); $script:opened = New-Object Collections.ArrayList
+$ShellT.GetField('OpenOverride').SetValue($null, [Action[string]]{ param($t) [void]$script:opened.Add($t) })   # tests never start Explorer or a browser
 function Check($name, $ok) { if ($ok) { Write-Host "PASS $name" } else { Write-Host "FAIL $name" -ForegroundColor Red; $script:fail++ } }
 $NI = [Reflection.BindingFlags]'NonPublic,Instance'
 $MD = $asm.GetType('Konbini.Notes.MarkdownIO')
@@ -447,7 +449,8 @@ try {
   $pnl = New-Object Windows.Forms.Panel; $pnl.Dock = 'Fill'; $pnl.AutoScroll = $true
   $tall = New-Object Windows.Forms.Panel; $tall.Size = '300,1200'; $pnl.Controls.Add($tall); $tf.Controls.Add($pnl); $tf.Show(); Pump 100
   $ThemeT.GetMethod('Apply', [type[]]@([Windows.Forms.Control])).Invoke($null, [object[]]@($tf.psobject.BaseObject)) | Out-Null
-  $ST::Flush(); Pump 300
+  $h0 = $pnl.Handle; $ST::Flush(); Pump 300
+  Check "swapping in the slim bar keeps the target's window handle" ($pnl.Handle -eq $h0 -and $ST::LastError -eq $null)
   $bar = $ST::BarFor($pnl); $hostPnl = $ST::HostFor($pnl); $vsw = [Windows.Forms.SystemInformation]::VerticalScrollBarWidth
   Check "slim bar replaces the native one on a page panel" ($bar -ne $null -and $pnl.Parent -eq $hostPnl -and $bar.Visible -and $bar.CanScroll)
   Check "slim bar covers the native bar exactly (layout unchanged, nothing clipped)" ($bar.Width -eq $vsw -and ($bar.Left + $bar.Width) -eq $hostPnl.ClientSize.Width -and $bar.Height -eq $hostPnl.ClientSize.Height -and $hostPnl.Controls.GetChildIndex($bar) -eq 0 -and $pnl.ClientSize.Width -eq $pnl.Width - $vsw)
@@ -466,6 +469,21 @@ try {
   Check "slim bar hides when nothing scrolls" (-not $bar.Visible)
   $tall.Height = 1200; Pump 300
   Check "slim bar returns when content overflows again" ($bar.Visible -and $bar.CanScroll)
+  # GDI/USER objects must not climb when slim-bar pages are built and thrown away (the crash seen after many windows)
+  Add-Type -Namespace K -Name Gui -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetGuiResources(System.IntPtr p, uint flags);'
+  function GuiCount($flag) { [GC]::Collect(); [GC]::WaitForPendingFinalizers(); [K.Gui]::GetGuiResources([Diagnostics.Process]::GetCurrentProcess().Handle, $flag) }
+  function Churn($n) { for ($k = 0; $k -lt $n; $k++) {
+      $cf = New-Object Windows.Forms.Form; $cf.Size = '300,300'; $cf.StartPosition = 'Manual'; $cf.Location = '40,40'
+      $cp = New-Object Windows.Forms.Panel; $cp.Dock = 'Fill'; $cp.AutoScroll = $true
+      $ct = New-Object Windows.Forms.Panel; $ct.Size = '200,900'; $cp.Controls.Add($ct); $cf.Controls.Add($cp); $cf.Show(); Pump 20
+      $ThemeT.GetMethod('Apply', [type[]]@([Windows.Forms.Control])).Invoke($null, [object[]]@($cf.psobject.BaseObject)) | Out-Null
+      $ST::Flush(); Pump 20; $cf.Close(); $cf.Dispose() } }
+  Churn 3; $g0 = GuiCount 0; $u0 = GuiCount 1
+  Churn 25; $g1 = GuiCount 0; $u1 = GuiCount 1
+  Check "GDI objects stay flat over 25 slim-bar pages ($g0 -> $g1)" ($g1 - $g0 -lt 40)
+  Check "USER objects stay flat over 25 slim-bar pages ($u0 -> $u1)" ($u1 - $u0 -lt 40)
+  $mn = $ThemeT.GetMethod('Menu').Invoke($null, @($false)); $mn.Items.Add('x') | Out-Null; $mn.Show(100, 100); Pump 50; $mn.Close(); Pump 300
+  Check "a closed menu is disposed" ($mn.IsDisposed)
   $tb = New-Object Windows.Forms.TextBox; $tb.Multiline = $true; $tb.ScrollBars = 'Vertical'; $tb.Dock = 'Fill'; $tb.Text = (1..200 | ForEach-Object { "line $_" }) -join "`r`n"
   $tf.Controls.Clear(); $tf.Controls.Add($tb); $ThemeT.GetMethod('Apply', [type[]]@([Windows.Forms.Control])).Invoke($null, [object[]]@($tf.psobject.BaseObject)) | Out-Null; $ST::Flush(); Pump 300
   $tbar = $ST::BarFor($tb); $tbar.ScrollTo(50); Pump 100

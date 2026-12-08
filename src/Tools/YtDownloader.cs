@@ -117,7 +117,7 @@ namespace Konbini
             link.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; GetInfo(); } };
             downloadBtn.Click += delegate { StartDownload(); };
             cancelBtn.Click += delegate { cancel = true; status.Text = "Stopping…"; };
-            openBtn.Click += delegate { if (lastFile != null && File.Exists(lastFile)) System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + lastFile + "\""); };
+            openBtn.Click += delegate { if (lastFile != null && File.Exists(lastFile)) Shell.Reveal(lastFile); };
             thumbBtn.Click += delegate { SaveThumbnail(); };
             folderBtn.Click += delegate
             {

@@ -466,7 +466,7 @@ namespace Konbini
         private void OpenFolder()
         {
             if (runOutputs == null || runOutputs.Count == 0) return;
-            try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + runOutputs[0] + "\""); } catch (Exception) { }
+            try { Shell.Reveal(runOutputs[0]); } catch (Exception) { }
         }
     }
 

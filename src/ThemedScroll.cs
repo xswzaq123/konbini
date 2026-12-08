@@ -191,7 +191,7 @@ namespace Konbini
         /// <summary>Reads the real scroll position and reflects it on the slim bar (shown only when the control has a native bar).</summary>
         public void Sync()
         {
-            if (syncing || IsDisposed || Target.IsDisposed || !Target.IsHandleCreated) return;
+            if (syncing || IsDisposed || Disposing || Target.IsDisposed || Target.Disposing || !Target.IsHandleCreated) return;
             syncing = true;
             try
             {
@@ -243,7 +243,7 @@ namespace Konbini
             GetScrollInfo(Target.Handle, 1, ref si); return si.nPos;
         }
 
-        protected override void Dispose(bool disposing) { if (disposing) hook.Detach(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { try { hook.Detach(); } catch { } } base.Dispose(disposing); }
 
         /// <summary>Watches the target's window messages that can change its scroll position or range.</summary>
         sealed class Hook : NativeWindow
@@ -260,6 +260,7 @@ namespace Konbini
             protected override void WndProc(ref Message m)
             {
                 base.WndProc(ref m);
+                if (host.IsDisposed || host.Disposing || host.Target.IsDisposed || host.Target.Disposing) { if (m.Msg == 0x82 /*WM_NCDESTROY*/) Detach(); return; }
                 int s = m.Msg;
                 if (s == 0x0F || s == 0x85 || s == 0x115 || s == 0x20A || s == 0x100 || s == 0x101 || s == 0x102 || s == 0x05 || s == 0x7D || s == 0x202 || s == 0x0C
                     || (s >= 0x180 && s <= 0x1A5) || (s >= 0x1100 && s <= 0x1160) || (s >= 0xB0 && s <= 0xD2))
@@ -327,14 +328,17 @@ namespace Konbini
             p.SuspendLayout();
             try
             {
-                p.Controls.Remove(t);
+                // Move the target into the host while the host already has a window: re-parenting between two live windows keeps the
+                // target's handle (a parent without a handle would destroy and recreate it, leaking GDI/USER objects and racing the hook).
+                if (p.IsHandleCreated && t.IsHandleCreated) { var hh = host.Handle; }
+                host.Adopt();
                 if (tlp != null) { tlp.Controls.Add(host, cell.Column, cell.Row); tlp.SetColumnSpan(host, cs); tlp.SetRowSpan(host, rs); }
                 else p.Controls.Add(host);
                 if (flow != null && brk) flow.SetFlowBreak(host, true);
                 p.Controls.SetChildIndex(host, Math.Min(idx, p.Controls.Count - 1));
-                host.Adopt();
+                host.Sync();
             }
-            catch (Exception ex) { LastError = ex.ToString(); throw; }
+            catch (Exception ex) { LastError = ex.ToString(); }   // never rethrow: a failed swap just leaves the native bar
             finally { p.ResumeLayout(true); }
         }
 

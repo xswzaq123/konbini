@@ -125,10 +125,17 @@ namespace Konbini
         private static GraphicsPath Circle(Rectangle r) { var p = new GraphicsPath(); p.AddEllipse(r); return p; }
 
         /// <summary>A right-click menu in theme colours (the default renderer is always light).</summary>
-        public static ContextMenuStrip Menu()
+        /// <param name="keep">True for a menu that is built once and shown again; otherwise it is disposed after it closes.</param>
+        public static ContextMenuStrip Menu(bool keep = false)
         {
             var m = new ContextMenuStrip { ShowImageMargin = false, Font = Body, Renderer = new MenuRenderer() };
             m.Opening += delegate { m.BackColor = Card; foreach (ToolStripItem i in m.Items) i.ForeColor = i.Enabled ? Text : Muted; };
+            // Menus are built per use and shown once: free their window and items after they close (after the click has been handled).
+            if (!keep) m.Closed += delegate
+            {
+                var ctx = System.Threading.SynchronizationContext.Current;
+                if (ctx != null) ctx.Post(delegate { try { if (!m.IsDisposed && !m.Visible) m.Dispose(); } catch { } }, null);
+            };
             return m;
         }
 

@@ -337,7 +337,7 @@ namespace Konbini
         // Right-click: favourite on/off and moving; Alt+Up/Down moves the selected favourite; drag reorders favourites.
         private void HookFavorites()
         {
-            var menu = Theme.Menu();
+            var menu = Theme.Menu(true);
             ITool target = null;
             var add = new ToolStripMenuItem("Add to favourites");
             var remove = new ToolStripMenuItem("Remove from favourites");
@@ -757,7 +757,7 @@ namespace Konbini
             try
             {
                 System.IO.Directory.CreateDirectory(dir);
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + dir + "\"") { UseShellExecute = true });
+                Shell.OpenFolder(dir);
             }
             catch (Exception ex) { MessageBox.Show("Couldn't open the folder: " + ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }

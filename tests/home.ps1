@@ -18,6 +18,7 @@ foreach ($n in "$work\a.jpg", "$work\b.png", "$work\sub\c.png") { $b = New-Objec
 [IO.File]::WriteAllBytes("$work\mystery.xyz", [byte[]](0..255 | ForEach-Object { [byte](($_ * 37) % 256) }))
 
 $asm = [Reflection.Assembly]::LoadFile("$root\dist\Konbini.exe")
+$asm.GetType('Konbini.Shell').GetField('OpenOverride').SetValue($null, [Action[string]]{ param($t) })   # tests never launch Explorer or a browser
 $form = $asm.CreateInstance('Konbini.MainForm'); $form.Show(); Pump 400
 $nav = Find-Ctl $form { param($x) $x -is [Windows.Forms.ListBox] }
 $homeView = Find-Ctl $form { param($x) $x.GetType().Name -eq 'HomeView' }

@@ -213,7 +213,7 @@ namespace Konbini
             bgPick.Click += delegate { ChooseColour(bgHex); };
             textPick.Click += delegate { ChooseColour(textHex); };
             makeBtn.Click += delegate { Make(); };
-            openFolderBtn.Click += delegate { if (lastFolder != null && Directory.Exists(lastFolder)) Process.Start("explorer.exe", "\"" + lastFolder + "\""); };
+            openFolderBtn.Click += delegate { if (lastFolder != null && Directory.Exists(lastFolder)) Shell.OpenFolder(lastFolder); };
             copyHtmlBtn.Click += delegate { try { Clipboard.SetText(IconMaker.Snippet); status.Text = "Copied the HTML. Paste it inside <head>."; } catch (ExternalException) { status.Text = "The clipboard is busy; try again."; } };
             Ui.Cue(lettersBox, "e.g. K"); Ui.Cue(siteName, "For the tab and manifest");
             if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)

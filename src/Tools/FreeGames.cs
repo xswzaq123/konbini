@@ -105,7 +105,7 @@ namespace Konbini
         /// <summary>A checklist of stores that stays open while ticking. None ticked = all stores. Remembered in settings.</summary>
         ContextMenuStrip StoreMenu()
         {
-            var m = Theme.Menu();
+            var m = Theme.Menu(true);
             m.ShowCheckMargin = true;
             var allItem = new ToolStripMenuItem("All stores");
             allItem.Click += delegate { Settings.FreeGameStores.Clear(); StoresChanged(m); };
@@ -321,7 +321,7 @@ namespace Konbini
         {
             string url = GamerPower.SafeUrl(g.OpenUrl.Length > 0 ? g.OpenUrl : g.PageUrl);
             if (url.Length == 0) return;
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+            try { Shell.Open(url); }
             catch (Exception ex) { MessageBox.Show("Couldn't open your browser: " + ex.Message, "Free Games", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 

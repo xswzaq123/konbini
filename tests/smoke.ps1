@@ -43,6 +43,7 @@ Check 'percent 25' (($rt::ComputeSize($sz, 2, 0, 0, 0.25, $true, $true)) -eq (Ne
 Check 'no upscale' (($rt::ComputeSize((New-Object Drawing.Size 300, 200), 0, 1920, 1080, 1, $true, $true)) -eq (New-Object Drawing.Size 300, 200))
 Check 'upscale allowed' (($rt::ComputeSize((New-Object Drawing.Size 300, 200), 2, 0, 0, 2, $true, $false)) -eq (New-Object Drawing.Size 600, 400))
 
+$asm.GetType('Konbini.Shell').GetField('OpenOverride').SetValue($null, [Action[string]]{ param($t) })   # tests never launch Explorer or a browser
 $form = $asm.CreateInstance('Konbini.MainForm')
 $form.Show(); Pump 300
 $nav = Find-Ctl $form { param($x) $x -is [Windows.Forms.ListBox] }

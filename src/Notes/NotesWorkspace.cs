@@ -320,7 +320,7 @@ namespace Konbini.Notes
             }
         }
 
-        static void Explore(string path) { try { Process.Start("explorer.exe", "\"" + path + "\""); } catch { } }
+        static void Explore(string path) { try { Shell.OpenFolder(path); } catch { } }
 
         void OnChangedOutside(string rel)
         {
@@ -562,7 +562,7 @@ namespace Konbini.Notes
                 m.Items.Add(new ToolStripSeparator());
                 m.Items.Add("Rename…", null, delegate { RenameNode(n); });
                 Theme.MarkDanger(m.Items.Add("Move to trash", null, delegate { TrashNode(n); }));
-                m.Items.Add("Show in File Explorer", null, delegate { var p = vault.Full(Rel(n)); try { Process.Start("explorer.exe", IsDir(n) ? "\"" + p + "\"" : "/select,\"" + p + "\""); } catch { } });
+                m.Items.Add("Show in File Explorer", null, delegate { var p = vault.Full(Rel(n)); try { if (IsDir(n)) Shell.OpenFolder(p); else Shell.Reveal(p); } catch { } });
             }
             return m;
         }
@@ -822,7 +822,7 @@ namespace Konbini.Notes
             // Only web links open, in the browser. Nothing else is ever run.
             Uri u;
             if (Uri.TryCreate(link, UriKind.Absolute, out u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeMailto))
-                try { Process.Start(u.AbsoluteUri); } catch { }
+                try { Shell.Open(u.AbsoluteUri); } catch { }
         }
 
         void AskLink()
@@ -986,7 +986,7 @@ namespace Konbini.Notes
         void OpenInBrowser()
         {
             if (vault == null || current == null) return;
-            try { Process.Start(new ProcessStartInfo(WriteTempHtml()) { UseShellExecute = true }); }
+            try { Shell.Open(WriteTempHtml()); }
             catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)) throw; MessageBox.Show(Sidebar.FindForm(), "Couldn't open the page: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 
