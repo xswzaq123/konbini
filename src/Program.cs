@@ -31,6 +31,11 @@ namespace Konbini
         private readonly Dictionary<ITool, Control> views = new Dictionary<ITool, Control>();
         private Control settingsView;
         private Panel sidebar, searchBox;
+        private WorkspaceSwitch wsSwitch;
+        private Notes.NotesWorkspace notes;
+        private Control[] toolSide;
+        private bool inNotes;
+        private ITool toolBeforeNotes;
 
         public MainForm()
         {
@@ -43,7 +48,7 @@ namespace Konbini
             sidebar = new Panel { Dock = DockStyle.Left, Width = 232, Padding = new Padding(14, 16, 14, 12), Tag = Theme.SidebarTag };
             var brand = new Label { Text = "◆ Konbini", Dock = DockStyle.Top, Height = 46, ForeColor = Color.White,
                 Font = new Font("Segoe UI Semibold", 14f), Padding = new Padding(2, 0, 0, 0), Cursor = Cursors.Hand };
-            brand.Click += delegate { GoHome(); };
+            brand.Click += delegate { if (inNotes) SwitchWorkspace(false); else GoHome(); };
             HomeTool.Tools = tools.Where(Settings.IsEnabled).ToList();
             HomeTool.Open = OpenToolWith;
             HomeTool.PanelFor = PanelFor;
@@ -84,7 +89,13 @@ namespace Konbini
                 TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0), Cursor = Cursors.Hand };
             settingsBtn.FlatAppearance.BorderSize = 0;
             settingsBtn.Click += delegate { if (content.Controls.Count == 0 || content.Controls[0] != settingsView) { if (!BlockedByRun()) ShowSettings(); } };
-            sidebar.Controls.Add(nav); sidebar.Controls.Add(gap); sidebar.Controls.Add(search); sidebar.Controls.Add(brand);
+            sidebar.Controls.Add(nav); sidebar.Controls.Add(gap); sidebar.Controls.Add(search);
+            toolSide = new Control[] { nav, gap, search };
+            // Tools | Notes, under the brand (docked controls added later sit higher). Hidden while Notes is off.
+            wsSwitch = new WorkspaceSwitch { Dock = DockStyle.Top, Height = 44, Visible = Settings.IsEnabled(Settings.NotesName) };
+            wsSwitch.Picked += delegate { SwitchWorkspace(wsSwitch.NotesSelected); };
+            sidebar.Controls.Add(wsSwitch);
+            sidebar.Controls.Add(brand);
             // A divider and some space so Settings doesn't read as one more tool in the list
             settingsRule = new Panel { Dock = DockStyle.Bottom, Height = 1 };
             sidebar.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 6, BackColor = Color.Transparent });
@@ -102,9 +113,62 @@ namespace Konbini
 
             ApplyTheme();
             Settings.Changed += OnSettingsChanged;
+            if (Settings.LastWorkspace == "notes" && Settings.IsEnabled(Settings.NotesName)) SwitchWorkspace(true);
         }
 
-        private void OnSettingsChanged(object s, EventArgs e) { ApplyTheme(); ApplyToolSettings(); }
+        /// <summary>Swaps the sidebar between Tools and Notes. Each keeps its own page: Tools returns to the last tool.</summary>
+        private void SwitchWorkspace(bool toNotes)
+        {
+            if (toNotes == inNotes) { if (toNotes && notes != null) ShowPage(notes.View); wsSwitch.NotesSelected = inNotes; return; }
+            if (toNotes && !Settings.IsEnabled(Settings.NotesName)) { wsSwitch.NotesSelected = false; return; }
+            if (toNotes && BlockedByRun()) { wsSwitch.NotesSelected = false; return; }
+            sidebar.SuspendLayout();
+            if (toNotes)
+            {
+                if (notes == null)
+                {
+                    notes = new Notes.NotesWorkspace();
+                    notes.NoteOpened += delegate { if (inNotes && (content.Controls.Count == 0 || content.Controls[0] != notes.View)) { settingsBtn.BackColor = Theme.Sidebar; ShowPage(notes.View); } };
+                    sidebar.Controls.Add(notes.Sidebar);
+                    sidebar.Controls.SetChildIndex(notes.Sidebar, 0);   // docked last, so it fills what's left
+                    Theme.Apply(notes.View); notes.ApplyTheme();
+                }
+                toolBeforeNotes = currentTool;
+                foreach (var c in toolSide) c.Visible = false;
+                notes.Sidebar.Visible = true;
+                inNotes = true;
+                currentTool = null;
+                reverting = true; try { nav.ClearSelected(); } finally { reverting = false; }
+                settingsBtn.BackColor = Theme.Sidebar;
+                ShowPage(notes.View);
+            }
+            else
+            {
+                notes.Flush();
+                notes.Sidebar.Visible = false;
+                foreach (var c in toolSide) c.Visible = true;
+                inNotes = false;
+                var t = toolBeforeNotes != null && Settings.IsEnabled(toolBeforeNotes) ? toolBeforeNotes : home;
+                SelectInNav(t);
+            }
+            sidebar.ResumeLayout(true);
+            wsSwitch.NotesSelected = inNotes;
+            Settings.LastWorkspace = inNotes ? "notes" : "tools"; Settings.SaveQuietly();
+        }
+
+        /// <summary>Notes turned off in Settings: back to Tools, and the workspace is saved and freed.</summary>
+        private void ApplyWorkspaceSettings()
+        {
+            bool on = Settings.IsEnabled(Settings.NotesName);
+            wsSwitch.Visible = on;
+            if (on || notes == null) return;
+            if (inNotes) SwitchWorkspace(false);
+            sidebar.Controls.Remove(notes.Sidebar);
+            notes.Dispose(); notes = null;
+            BeginInvoke((Action)Memory.CompactInBackground);
+        }
+
+        private void OnSettingsChanged(object s, EventArgs e) { ApplyTheme(); ApplyToolSettings(); ApplyWorkspaceSettings(); }
 
         /// <summary>Turned-off tools leave the sidebar and Home, and a page already built for one is disposed, so it
         /// holds no memory, thumbnails or workers. Turning one back on builds it fresh the next time it's opened.</summary>
@@ -137,6 +201,8 @@ namespace Konbini
             settingsBtn.FlatAppearance.MouseOverBackColor = Theme.SidebarSel;
             settingsRule.BackColor = Theme.SidebarSel;
             nav.Invalidate(); searchBox.Invalidate();
+            wsSwitch.Invalidate();
+            if (notes != null) { notes.ApplyTheme(); if (notes.View.Parent == null) Theme.Apply(notes.View); }
             Theme.Apply(content);
             // Cached pages that aren't on screen right now need recolouring too.
             foreach (var v in views.Values) if (v.Parent == null) Theme.Apply(v);
@@ -481,6 +547,7 @@ namespace Konbini
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             Settings.Changed -= OnSettingsChanged;
+            if (notes != null) notes.Flush();
             // Remember where the window was, for the "Remember last size" option.
             Settings.LastBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             Settings.LastMaximized = WindowState == FormWindowState.Maximized;
@@ -591,12 +658,29 @@ namespace Konbini
                 new[] { "Large", "Medium", "Maximized", "Remember last size" },
                 Settings.WindowSize, v => Settings.WindowSize = v));
 
+            stack.Controls.Add(WorkspacesCard());
             stack.Controls.Add(ToolsCard());
             stack.Controls.Add(Components());
 
             var path = Theme.MutedLabel("Konbini " + AppInfo.Version + (AppInfo.Portable ? " (portable — data is kept next to Konbini.exe)" : "") + "\nSettings file: " + Settings.FilePath);
             path.Margin = new Padding(3, 12, 3, 3);
             stack.Controls.Add(path);
+        }
+
+        // Workspaces beside Tools. Each one is off until turned on here; off means it isn't built and uses nothing.
+        private static Card WorkspacesCard()
+        {
+            var box = new Card { Title = "Workspaces", AutoSize = true, Margin = new Padding(0, 0, 0, 14), MinimumSize = new Size(460, 0) };
+            var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+            var note = Theme.MutedLabel("A workspace is a separate area with its own sidebar, switched at the top of the sidebar. Turned off, it's hidden and uses no memory.");
+            note.MaximumSize = new Size(560, 0); note.Margin = new Padding(0, 2, 0, 6);
+            flow.Controls.Add(note);
+            var cb = new CheckBox { Text = "Notes: Markdown notes in a folder you choose, with colours, highlights and links", AutoSize = true,
+                Checked = Settings.IsEnabled(Settings.NotesName), Margin = new Padding(0, 1, 0, 1), Name = "workspace:notes" };
+            cb.CheckedChanged += delegate { Settings.SetEnabled(Settings.NotesName, cb.Checked); Settings.Save(); };
+            flow.Controls.Add(cb);
+            box.Controls.Add(flow);
+            return box;
         }
 
         // One checkbox per tool, grouped like the sidebar. Saved at once.

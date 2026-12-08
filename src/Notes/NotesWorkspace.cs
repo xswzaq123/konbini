@@ -1,0 +1,610 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace Konbini.Notes
+{
+    /// <summary>The Notes workspace: a sidebar (vault, search, file tree) and a page (toolbar, editor, backlinks).
+    /// It's built only when the user first switches to Notes, and disposed when Notes is turned off.</summary>
+    public class NotesWorkspace : IDisposable
+    {
+        public readonly Panel Sidebar;
+        public readonly Control View;
+        /// <summary>Fired when a note is opened from the sidebar, so the shell can bring the Notes page back from Settings.</summary>
+        public event EventHandler NoteOpened;
+
+        Vault vault;
+        readonly Label vaultLbl;
+        readonly TextBox search;
+        readonly Panel searchWrap;
+        readonly TreeView tree;
+        readonly ListBox hits;
+        readonly Button newBtn;
+        readonly DocView editor;
+        readonly Label titleLbl, emptyLbl, savedLbl;
+        readonly FlowLayoutPanel toolbar, backlinks;
+        readonly FlatCombo kindBox;
+        readonly System.Windows.Forms.Timer saveTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+        readonly System.Windows.Forms.Timer treeTimer = new System.Windows.Forms.Timer { Interval = 400 };
+        readonly System.Windows.Forms.Timer searchTimer = new System.Windows.Forms.Timer { Interval = 250 };
+        string current;          // relative path of the open note
+        bool dirty, syncingKind;
+        int searchGen;
+
+        static readonly string[] KindNames = { "Text", "Heading 1", "Heading 2", "Heading 3", "Bullet list", "Numbered list", "To-do list", "Quote", "Code" };
+        static readonly BlockKind[] Kinds = { BlockKind.Paragraph, BlockKind.Heading1, BlockKind.Heading2, BlockKind.Heading3, BlockKind.Bullet, BlockKind.Numbered, BlockKind.Todo, BlockKind.Quote, BlockKind.Code };
+        static readonly Color[] TextColours = { Color.FromArgb(220, 38, 38), Color.FromArgb(234, 88, 12), Color.FromArgb(202, 138, 4), Color.FromArgb(22, 163, 74), Color.FromArgb(13, 148, 136), Color.FromArgb(37, 99, 235), Color.FromArgb(124, 58, 237), Color.FromArgb(219, 39, 119), Color.FromArgb(107, 114, 128) };
+        static readonly Color[] Highlights = { Color.FromArgb(255, 235, 59), Color.FromArgb(187, 247, 208), Color.FromArgb(191, 219, 254), Color.FromArgb(251, 207, 232), Color.FromArgb(254, 215, 170), Color.FromArgb(221, 214, 254) };
+        static readonly string[] Fonts = { "Segoe UI", "Calibri", "Georgia", "Cambria", "Verdana", "Consolas" };
+
+        public NotesWorkspace()
+        {
+            // ---------- sidebar ----------
+            Sidebar = new Panel { Dock = DockStyle.Fill, Tag = Theme.SidebarTag };
+            vaultLbl = new Label { Dock = DockStyle.Top, Height = 34, TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand, AutoEllipsis = true, Padding = new Padding(4, 0, 0, 0) };
+            vaultLbl.Click += delegate { VaultMenu().Show(vaultLbl, new Point(0, vaultLbl.Height)); };
+            search = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None };
+            searchWrap = new Panel { Dock = DockStyle.Top, Height = 30, Padding = new Padding(8, 7, 8, 4) };
+            searchWrap.Controls.Add(search);
+            Ui.Cue(search, "Search notes…");
+            newBtn = new Button { Text = "+  New note", Dock = DockStyle.Top, Height = 32, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand };
+            newBtn.FlatAppearance.BorderSize = 0;
+            newBtn.Click += delegate { NewNote(SelectedFolder()); };
+            tree = new TreeView { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, HideSelection = false, ShowLines = false, FullRowSelect = false, ItemHeight = 26, AllowDrop = true, LabelEdit = false, DrawMode = TreeViewDrawMode.OwnerDrawText, Indent = 14 };
+            hits = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Visible = false, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 40 };
+            Sidebar.Controls.Add(tree); Sidebar.Controls.Add(hits);
+            Sidebar.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 6 });
+            Sidebar.Controls.Add(newBtn);
+            Sidebar.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 6 });
+            Sidebar.Controls.Add(searchWrap);
+            Sidebar.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 6 });
+            Sidebar.Controls.Add(vaultLbl);
+            tree.NodeMouseClick += (s, e) => { tree.SelectedNode = e.Node; if (e.Button == MouseButtons.Right) NodeMenu(e.Node).Show(tree, e.Location); };
+            tree.AfterSelect += (s, e) => { var rel = e.Node.Tag as string; if (rel != null && !IsDir(e.Node)) Open(rel); };
+            tree.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right && tree.GetNodeAt(e.Location) == null) NodeMenu(null).Show(tree, e.Location); };
+            tree.KeyDown += (s, e) =>
+            {
+                if (tree.SelectedNode == null) return;
+                if (e.KeyCode == Keys.F2) { RenameNode(tree.SelectedNode); e.Handled = true; }
+                else if (e.KeyCode == Keys.Delete) { TrashNode(tree.SelectedNode); e.Handled = true; }
+            };
+            tree.ItemDrag += (s, e) => tree.DoDragDrop(e.Item, DragDropEffects.Move);
+            tree.DragOver += (s, e) => { e.Effect = e.Data.GetDataPresent(typeof(TreeNode)) ? DragDropEffects.Move : DragDropEffects.None; };
+            tree.DragDrop += (s, e) =>
+            {
+                var node = (TreeNode)e.Data.GetData(typeof(TreeNode));
+                var target = tree.GetNodeAt(tree.PointToClient(new Point(e.X, e.Y)));
+                string folder = target == null ? "" : IsDir(target) ? Rel(target) : Path.GetDirectoryName(Rel(target));
+                if (node == null || target == node) return;
+                Try(() => { var moved = vault.Move(Rel(node), folder); if (!IsDir(node) && Rel(node) == current) current = moved; RefreshTree(); });
+            };
+            tree.DrawNode += (s, e) =>
+            {
+                if (e.Bounds.Width <= 0) return;
+                bool sel = e.Node == tree.SelectedNode;
+                var r = new Rectangle(e.Bounds.X, e.Bounds.Y, tree.ClientSize.Width - e.Bounds.X, e.Bounds.Height);
+                using (var b = new SolidBrush(sel ? Theme.SidebarSel : Theme.Sidebar)) e.Graphics.FillRectangle(b, r);
+                TextRenderer.DrawText(e.Graphics, e.Node.Text, IsDir(e.Node) ? Theme.Bold : Theme.Body, r, sel ? Color.White : IsDir(e.Node) ? Theme.SidebarMuted : Theme.SidebarText,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            };
+            hits.DrawItem += DrawHit;
+            hits.Click += delegate { var h = hits.SelectedItem as Vault.Hit; if (h != null) Open(h.Note); };
+            search.TextChanged += delegate { searchTimer.Stop(); searchTimer.Start(); };
+            searchTimer.Tick += delegate { searchTimer.Stop(); RunSearch(); };
+            treeTimer.Tick += delegate { treeTimer.Stop(); RefreshTree(); };
+
+            // ---------- page ----------
+            var page = new Panel { Dock = DockStyle.Fill };
+            View = page;
+            editor = new DocView { Dock = DockStyle.Fill, Visible = false };
+            toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(0, 0, 0, 6) };
+            titleLbl = new Label { Dock = DockStyle.Top, Height = 40, Font = Theme.Title, AutoEllipsis = true, Tag = "" };
+            savedLbl = Theme.MutedLabel(""); savedLbl.Dock = DockStyle.Top; savedLbl.AutoSize = false; savedLbl.Height = 20;
+            backlinks = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = true, Padding = new Padding(0, 6, 0, 0) };
+            emptyLbl = Theme.MutedLabel(""); emptyLbl.Dock = DockStyle.Fill; emptyLbl.AutoSize = false; emptyLbl.TextAlign = ContentAlignment.MiddleCenter;
+            page.Controls.Add(editor); page.Controls.Add(emptyLbl); page.Controls.Add(backlinks); page.Controls.Add(toolbar); page.Controls.Add(savedLbl); page.Controls.Add(titleLbl);
+
+            kindBox = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Margin = new Padding(0, 3, 8, 2) };
+            kindBox.Items.AddRange(KindNames); kindBox.SelectedIndex = 0;
+            kindBox.SelectedIndexChanged += delegate { if (!syncingKind && kindBox.SelectedIndex >= 0) { editor.SetBlockKind(Kinds[kindBox.SelectedIndex]); editor.Focus(); } };
+            toolbar.Controls.Add(kindBox);
+            Tool("B", "Bold (Ctrl+B)", editor.ToggleBold, FontStyle.Bold);
+            Tool("I", "Italic (Ctrl+I)", editor.ToggleItalic, FontStyle.Italic);
+            Tool("S", "Strikethrough (Ctrl+Shift+X)", editor.ToggleStrike, FontStyle.Strikeout);
+            Tool("</>", "Inline code (Ctrl+E)", editor.ToggleCode, FontStyle.Regular);
+            var colourBtn = Tool("A ▾", "Text colour", null, FontStyle.Bold);
+            colourBtn.Click += delegate { ColourMenu(false).Show(colourBtn, new Point(0, colourBtn.Height)); };
+            var markBtn = Tool("Highlight ▾", "Highlight (Ctrl+Shift+H)", null, FontStyle.Regular);
+            markBtn.Click += delegate { ColourMenu(true).Show(markBtn, new Point(0, markBtn.Height)); };
+            Tool("Link", "Link to a web page or another note", AskLink, FontStyle.Regular);
+            Tool("Clear", "Remove formatting from the selection", editor.ClearFormatting, FontStyle.Regular);
+            var styleBtn = Tool("Note style ▾", "Font, size and colours of the whole note", null, FontStyle.Regular);
+            styleBtn.Click += delegate { StyleMenu().Show(styleBtn, new Point(0, styleBtn.Height)); };
+
+            editor.Changed += delegate { dirty = true; savedLbl.Text = "Editing…"; saveTimer.Stop(); saveTimer.Start(); };
+            editor.SelectionChanged += delegate { SyncKind(); };
+            editor.LinkClicked += OpenLink;
+            saveTimer.Tick += delegate { saveTimer.Stop(); Flush(); };
+
+            SetVault(Settings.NotesVault);
+        }
+
+        Button Tool(string text, string tip, Action act, FontStyle fs)
+        {
+            var b = Theme.SecondaryButton(text);
+            b.Font = new Font("Segoe UI", 9.5f, fs); b.Margin = new Padding(0, 2, 4, 2);
+            b.AutoSize = false; b.Padding = Padding.Empty; b.Height = 28;
+            b.Width = Math.Max(32, TextRenderer.MeasureText(text, b.Font).Width + 18);
+            if (act != null) b.Click += delegate { act(); editor.Focus(); };
+            new ToolTip().SetToolTip(b, tip);
+            toolbar.Controls.Add(b);
+            return b;
+        }
+
+        // ================= theme =================
+
+        public void ApplyTheme()
+        {
+            Sidebar.BackColor = tree.BackColor = hits.BackColor = Theme.Sidebar;
+            tree.ForeColor = vaultLbl.ForeColor = newBtn.ForeColor = Theme.SidebarText;
+            foreach (Control c in Sidebar.Controls) if (c is Panel) c.BackColor = Theme.Sidebar;
+            searchWrap.BackColor = Theme.SidebarInput;
+            vaultLbl.Font = Theme.Bold;
+            search.BackColor = Theme.SidebarInput; search.ForeColor = Theme.SidebarText;
+            newBtn.BackColor = Theme.Sidebar; newBtn.FlatAppearance.MouseOverBackColor = Theme.SidebarSel;
+            Theme.NativeTheme(tree, Theme.IsDark ? "DarkMode_Explorer" : "Explorer");
+            Theme.NativeTheme(hits, Theme.IsDark ? "DarkMode_Explorer" : null);
+            hits.Invalidate();
+            editor.Invalidate();
+        }
+
+        // ================= vault =================
+
+        void SetVault(string root)
+        {
+            Flush();
+            if (vault != null) { vault.Dispose(); vault = null; }
+            current = null; editor.Visible = false;
+            if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
+            {
+                try { vault = new Vault(root); vault.ChangedOutside += OnChangedOutside; vault.Watch(); }
+                catch (Exception ex) { vault = null; MessageBox.Show(Sidebar.FindForm(), "That folder can't be used as a vault: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            }
+            vaultLbl.Text = vault == null ? "Choose a vault folder  ▾" : Path.GetFileName(vault.Root.TrimEnd('\\')) + "  ▾";
+            newBtn.Enabled = search.Enabled = vault != null;
+            RefreshTree();
+            ShowEmpty();
+            if (vault != null)
+            {
+                var first = vault.Notes().OrderBy(n => n.Contains("\\") ? 1 : 0).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+                if (first != null) Open(first);
+            }
+        }
+
+        ContextMenuStrip VaultMenu()
+        {
+            var m = Theme.Menu();
+            m.Items.Add("Choose a folder…", null, delegate { ChooseVault(null); });
+            foreach (var kv in Vault.CloudFolders())
+            {
+                var path = kv.Value;
+                m.Items.Add("Choose a folder in " + kv.Key + "…", null, delegate { ChooseVault(path); });
+            }
+            if (vault != null)
+            {
+                m.Items.Add(new ToolStripSeparator());
+                m.Items.Add("Show vault in File Explorer", null, delegate { Explore(vault.Root); });
+                m.Items.Add("Open trash folder", null, delegate { Directory.CreateDirectory(vault.TrashDir); Explore(vault.TrashDir); });
+            }
+            return m;
+        }
+
+        void ChooseVault(string start)
+        {
+            using (var d = new FolderBrowserDialog { Description = "Choose the folder to keep your notes in. Notes are plain .md files, so other apps (and Dropbox, Google Drive or OneDrive) can use them too.", ShowNewFolderButton = true })
+            {
+                if (start != null && Directory.Exists(start)) d.SelectedPath = start;
+                else if (vault != null) d.SelectedPath = vault.Root;
+                if (d.ShowDialog(Sidebar.FindForm()) != DialogResult.OK) return;
+                var root = d.SelectedPath;
+                string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                if (Path.GetPathRoot(root) == root || root.StartsWith(win, StringComparison.OrdinalIgnoreCase))
+                { MessageBox.Show(Sidebar.FindForm(), "Choose a folder of your own, not a whole drive or the Windows folder.", "Notes", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+                Settings.NotesVault = root; Settings.SaveQuietly();
+                SetVault(root);
+            }
+        }
+
+        static void Explore(string path) { try { Process.Start("explorer.exe", "\"" + path + "\""); } catch { } }
+
+        void OnChangedOutside(string rel)
+        {
+            if (Sidebar.IsDisposed || !Sidebar.IsHandleCreated) return;
+            Sidebar.BeginInvoke((Action)delegate
+            {
+                treeTimer.Stop(); treeTimer.Start();
+                if (rel == null || current == null || !rel.Equals(current, StringComparison.OrdinalIgnoreCase)) return;
+                if (!File.Exists(vault.Full(current))) { savedLbl.Text = "This note was moved or deleted outside Konbini."; return; }
+                string text; try { text = vault.Read(current); } catch (IOException) { return; }
+                if (text == MarkdownIO.Write(editor.Document)) return;
+                if (dirty)
+                {
+                    var r = MessageBox.Show(Sidebar.FindForm(), "\"" + Path.GetFileNameWithoutExtension(current) + "\" was changed by another app while you were editing it.\n\nYes: keep your version (it replaces theirs).\nNo: load their version (your unsaved changes are lost).", "Notes", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    if (r == DialogResult.Yes) { Flush(); return; }
+                }
+                dirty = false; saveTimer.Stop();
+                editor.Document = MarkdownIO.Parse(text);
+                savedLbl.Text = "Reloaded: changed by another app.";
+            });
+        }
+
+        // ================= tree =================
+
+        static bool IsDir(TreeNode n) { return n.Name == "dir"; }
+        static string Rel(TreeNode n) { return n.Tag as string ?? ""; }
+        string SelectedFolder()
+        {
+            var n = tree.SelectedNode;
+            if (n == null) return "";
+            return IsDir(n) ? Rel(n) : Path.GetDirectoryName(Rel(n)) ?? "";
+        }
+
+        void RefreshTree()
+        {
+            var open = new HashSet<string>(AllNodes(tree.Nodes).Where(n => IsDir(n) && n.IsExpanded).Select(Rel), StringComparer.OrdinalIgnoreCase);
+            tree.BeginUpdate();
+            try
+            {
+                tree.Nodes.Clear();
+                if (vault == null) return;
+                var dirs = new Dictionary<string, TreeNodeCollection>(StringComparer.OrdinalIgnoreCase) { { "", tree.Nodes } };
+                List<string> folders, notes;
+                try { folders = vault.Folders(); notes = vault.Notes(); }
+                catch (Exception ex) { tree.Nodes.Add(new TreeNode("Can't read the vault: " + ex.Message)); return; }
+                foreach (var f in folders.OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                {
+                    var parent = Path.GetDirectoryName(f) ?? "";
+                    TreeNodeCollection coll; if (!dirs.TryGetValue(parent, out coll)) coll = tree.Nodes;
+                    var n = new TreeNode(Path.GetFileName(f)) { Name = "dir", Tag = f };
+                    coll.Add(n); dirs[f] = n.Nodes;
+                    if (open.Contains(f)) n.Expand();
+                }
+                foreach (var note in notes.OrderBy(n => Path.GetFileName(n), StringComparer.OrdinalIgnoreCase))
+                {
+                    TreeNodeCollection coll; if (!dirs.TryGetValue(Path.GetDirectoryName(note) ?? "", out coll)) coll = tree.Nodes;
+                    var n = new TreeNode(Path.GetFileNameWithoutExtension(note)) { Name = "note", Tag = note };
+                    coll.Add(n);
+                }
+                var cur = current == null ? null : AllNodes(tree.Nodes).FirstOrDefault(x => !IsDir(x) && Rel(x).Equals(current, StringComparison.OrdinalIgnoreCase));
+                if (cur != null) { cur.EnsureVisible(); selecting = true; try { tree.SelectedNode = cur; } finally { selecting = false; } }
+            }
+            finally { tree.EndUpdate(); }
+        }
+        bool selecting;
+
+        static IEnumerable<TreeNode> AllNodes(TreeNodeCollection c)
+        {
+            foreach (TreeNode n in c) { yield return n; foreach (var x in AllNodes(n.Nodes)) yield return x; }
+        }
+
+        ContextMenuStrip NodeMenu(TreeNode n)
+        {
+            var m = Theme.Menu();
+            string folder = n == null ? "" : IsDir(n) ? Rel(n) : Path.GetDirectoryName(Rel(n)) ?? "";
+            m.Items.Add("New note", null, delegate { NewNote(folder); });
+            m.Items.Add("New folder", null, delegate { var name = Prompt.Ask(Sidebar.FindForm(), "New folder", "Folder name:", "New folder"); if (name != null) Try(() => { vault.CreateFolder(folder, name); RefreshTree(); }); });
+            if (n != null)
+            {
+                m.Items.Add(new ToolStripSeparator());
+                m.Items.Add("Rename…", null, delegate { RenameNode(n); });
+                m.Items.Add("Move to trash", null, delegate { TrashNode(n); });
+                m.Items.Add("Show in File Explorer", null, delegate { var p = vault.Full(Rel(n)); try { Process.Start("explorer.exe", IsDir(n) ? "\"" + p + "\"" : "/select,\"" + p + "\""); } catch { } });
+            }
+            return m;
+        }
+
+        void NewNote(string folder)
+        {
+            if (vault == null) { ChooseVault(null); if (vault == null) return; }
+            Try(() =>
+            {
+                var rel = vault.Create(folder, "Untitled");
+                RefreshTree(); Open(rel);
+                RenameNode(AllNodes(tree.Nodes).FirstOrDefault(x => Rel(x) == rel));
+            });
+        }
+
+        void RenameNode(TreeNode n)
+        {
+            if (n == null) return;
+            var old = Rel(n);
+            var name = Prompt.Ask(Sidebar.FindForm(), "Rename", "Name:", IsDir(n) ? Path.GetFileName(old) : Path.GetFileNameWithoutExtension(old));
+            if (name == null) return;
+            if (!IsDir(n) && old == current) Flush();
+            Try(() =>
+            {
+                var moved = vault.Rename(old, name);
+                if (current != null && (current == old || current.StartsWith(old + "\\", StringComparison.OrdinalIgnoreCase))) { current = moved + current.Substring(old.Length); titleLbl.Text = Path.GetFileNameWithoutExtension(current); }
+                RefreshTree();
+            });
+        }
+
+        void TrashNode(TreeNode n)
+        {
+            var rel = Rel(n);
+            if (MessageBox.Show(Sidebar.FindForm(), "Move \"" + Path.GetFileNameWithoutExtension(rel) + "\" to the vault's trash folder?\n\nIt isn't deleted: you can bring it back from .konbini\\trash.", "Notes", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            bool wasOpen = current != null && (current == rel || current.StartsWith(rel + "\\", StringComparison.OrdinalIgnoreCase));
+            if (wasOpen) { Flush(); current = null; editor.Visible = false; ShowEmpty(); }
+            Try(() => { vault.Trash(rel); RefreshTree(); });
+        }
+
+        void Try(Action a)
+        {
+            try { a(); }
+            catch (Exception ex)
+            {
+                if (!(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)) throw; MessageBox.Show(Sidebar.FindForm(), ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        }
+
+        // ================= search =================
+
+        void RunSearch()
+        {
+            string q = search.Text.Trim();
+            if (q.Length == 0 || vault == null) { hits.Visible = false; tree.Visible = true; return; }
+            int gen = ++searchGen; var v = vault;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                List<Vault.Hit> found;
+                try { found = v.Search(q, 200); } catch (Exception) { found = new List<Vault.Hit>(); }
+                if (Sidebar.IsDisposed) return;
+                try
+                {
+                    Sidebar.BeginInvoke((Action)delegate
+                    {
+                        if (gen != searchGen) return;
+                        hits.BeginUpdate(); hits.Items.Clear();
+                        foreach (var h in found) hits.Items.Add(h);
+                        hits.EndUpdate();
+                        tree.Visible = false; hits.Visible = true;
+                    });
+                }
+                catch (InvalidOperationException) { }
+            });
+        }
+
+        void DrawHit(object s, DrawItemEventArgs e)
+        {
+            if (e.Index < 0) return;
+            var h = (Vault.Hit)hits.Items[e.Index];
+            bool sel = (e.State & DrawItemState.Selected) != 0;
+            using (var b = new SolidBrush(sel ? Theme.SidebarSel : Theme.Sidebar)) e.Graphics.FillRectangle(b, e.Bounds);
+            var r = e.Bounds; r.Inflate(-6, -3);
+            TextRenderer.DrawText(e.Graphics, Path.GetFileNameWithoutExtension(h.Note), Theme.Bold, new Rectangle(r.X, r.Y, r.Width, 18), Theme.SidebarText, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(e.Graphics, h.Text, Theme.Body, new Rectangle(r.X, r.Y + 18, r.Width, 18), Theme.SidebarMuted, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        // ================= open and save =================
+
+        void ShowEmpty()
+        {
+            bool none = current == null;
+            emptyLbl.Visible = none; editor.Visible = !none; toolbar.Visible = !none;
+            titleLbl.Text = none ? "Notes" : Path.GetFileNameWithoutExtension(current);
+            emptyLbl.Text = vault == null ? "Choose a folder to keep your notes in: click \"Choose a vault folder\" at the top of the sidebar.\nNotes are plain Markdown files, so they also open in Obsidian and other apps."
+                : "Pick a note in the sidebar, or click New note.";
+            if (none) { savedLbl.Text = vault == null ? "" : vault.Root; backlinks.Controls.Clear(); }
+        }
+
+        public void Open(string rel)
+        {
+            if (vault == null || selecting) return;
+            if (current != null && current.Equals(rel, StringComparison.OrdinalIgnoreCase)) { Raise(); return; }
+            Flush();
+            string text;
+            try { text = vault.Read(rel); }
+            catch (Exception ex)
+            { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; MessageBox.Show(Sidebar.FindForm(), "Can't open this note: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            current = rel;
+            editor.Document = MarkdownIO.Parse(text);
+            dirty = false;
+            ShowEmpty();
+            savedLbl.Text = Path.GetDirectoryName(rel) ?? "";
+            var node = AllNodes(tree.Nodes).FirstOrDefault(x => !IsDir(x) && Rel(x).Equals(rel, StringComparison.OrdinalIgnoreCase));
+            if (node != null && tree.SelectedNode != node) { selecting = true; try { tree.SelectedNode = node; } finally { selecting = false; } }
+            LoadBacklinks();
+            SyncKind();
+            Raise();
+            editor.Focus();
+        }
+
+        void Raise() { var h = NoteOpened; if (h != null) h(this, EventArgs.Empty); }
+
+        /// <summary>Saves the open note now if it has unsaved changes (autosave, switching notes or workspaces, closing).</summary>
+        public void Flush()
+        {
+            saveTimer.Stop();
+            if (!dirty || current == null || vault == null) return;
+            try
+            {
+                vault.Write(current, MarkdownIO.Write(editor.Document));
+                dirty = false;
+                savedLbl.Text = "Saved " + DateTime.Now.ToString("t");
+            }
+            catch (Exception ex)
+            {
+                if (!(ex is IOException || ex is UnauthorizedAccessException)) throw;
+                savedLbl.Text = "Not saved: " + ex.Message;
+            }
+        }
+
+        void LoadBacklinks()
+        {
+            backlinks.Controls.Clear();
+            var v = vault; var rel = current;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                List<string> links; try { links = v.Backlinks(rel); } catch (Exception) { return; }
+                if (View.IsDisposed) return;
+                try
+                {
+                    View.BeginInvoke((Action)delegate
+                    {
+                        if (rel != current) return;
+                        backlinks.Controls.Clear();
+                        if (links.Count == 0) return;
+                        backlinks.Controls.Add(new Label { Text = "Linked from:", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(0, 3, 6, 0) });
+                        foreach (var l in links.Take(30))
+                        {
+                            var target = l;
+                            var ll = new LinkLabel { Text = Path.GetFileNameWithoutExtension(l), AutoSize = true, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentHover, Margin = new Padding(0, 3, 10, 0) };
+                            ll.LinkClicked += delegate { Open(target); };
+                            backlinks.Controls.Add(ll);
+                        }
+                    });
+                }
+                catch (InvalidOperationException) { }
+            });
+        }
+
+        void OpenLink(string link)
+        {
+            if (link.StartsWith("[[") && link.EndsWith("]]"))
+            {
+                string name = link.Substring(2, link.Length - 4);
+                var rel = vault == null ? null : vault.Resolve(name);
+                if (rel != null) { Open(rel); return; }
+                if (vault != null && MessageBox.Show(Sidebar.FindForm(), "There's no note called \"" + name + "\" yet. Create it?", "Notes", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                    Try(() => { var created = vault.Create(Path.GetDirectoryName(current ?? "") ?? "", Path.GetFileName(name.Replace('/', '\\'))); RefreshTree(); Open(created); });
+                return;
+            }
+            // Only web links open, in the browser. Nothing else is ever run.
+            Uri u;
+            if (Uri.TryCreate(link, UriKind.Absolute, out u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeMailto))
+                try { Process.Start(u.AbsoluteUri); } catch { }
+        }
+
+        void AskLink()
+        {
+            var cur = editor.LinkAtCaret ?? "";
+            var v = Prompt.Ask(Sidebar.FindForm(), "Link", "A web address (https://…) or another note as [[Note name]]. Leave empty to remove the link.", cur);
+            if (v == null) return;
+            v = v.Trim();
+            if (v.Length > 0 && !v.StartsWith("[[") && !v.Contains("://") && !v.StartsWith("mailto:"))
+                v = vault != null && vault.Resolve(v) != null ? "[[" + v + "]]" : "https://" + v;
+            editor.SetLink(v);
+            editor.Focus();
+        }
+
+        void SyncKind()
+        {
+            int i = Array.IndexOf(Kinds, editor.CurrentKind);
+            syncingKind = true; try { kindBox.SelectedIndex = i; } finally { syncingKind = false; }
+        }
+
+        // ================= colour and style menus =================
+
+        static Bitmap Swatch(Color c)
+        {
+            var b = new Bitmap(16, 16);
+            using (var g = Graphics.FromImage(b)) { g.Clear(c); using (var p = new Pen(Color.FromArgb(80, 0, 0, 0))) g.DrawRectangle(p, 0, 0, 15, 15); }
+            return b;
+        }
+
+        ContextMenuStrip ColourMenu(bool highlight)
+        {
+            var m = Theme.Menu();
+            m.Items.Add(highlight ? "No highlight" : "Default colour", null, delegate { if (highlight) editor.SetHighlight(null); else editor.SetForeColor(null); editor.Focus(); });
+            foreach (var c in highlight ? Highlights : TextColours)
+            {
+                var col = c;
+                m.Items.Add(MarkdownIO.HexOf(c), Swatch(c), delegate { if (highlight) editor.SetHighlight(col); else editor.SetForeColor(col); editor.Focus(); });
+            }
+            m.Items.Add("Other colour…", null, delegate
+            {
+                var c = PickColour(null); if (!c.HasValue) return;
+                if (highlight) editor.SetHighlight(c); else editor.SetForeColor(c); editor.Focus();
+            });
+            return m;
+        }
+
+        Color? PickColour(Color? start)
+        {
+            using (var d = new ColorDialog { FullOpen = true, AnyColor = true })
+            {
+                if (start.HasValue) d.Color = start.Value;
+                return d.ShowDialog(Sidebar.FindForm()) == DialogResult.OK ? (Color?)d.Color : null;
+            }
+        }
+
+        ContextMenuStrip StyleMenu()
+        {
+            var st = editor.Document.Style;
+            var m = Theme.Menu();
+            var font = new ToolStripMenuItem("Font");
+            foreach (var f in Fonts)
+            {
+                var name = f;
+                var it = new ToolStripMenuItem(f) { Checked = (st.Font == "" ? "Segoe UI" : st.Font) == f };
+                it.Click += delegate { st.Font = name == "Segoe UI" ? "" : name; editor.DocStyleChanged(); };
+                font.DropDownItems.Add(it);
+            }
+            m.Items.Add(font);
+            var size = new ToolStripMenuItem("Text size");
+            foreach (var sz in new[] { 10f, 11f, 12f, 13f, 14f, 16f })
+            {
+                var v = sz;
+                var it = new ToolStripMenuItem(sz + " pt") { Checked = (st.Size > 0 ? st.Size : 11f) == sz };
+                it.Click += delegate { st.Size = v == 11f ? 0 : v; editor.DocStyleChanged(); };
+                size.DropDownItems.Add(it);
+            }
+            m.Items.Add(size);
+            m.Items.Add(new ToolStripSeparator());
+            m.Items.Add("Text colour…", st.Text.HasValue ? Swatch(st.Text.Value) : null, delegate { var c = PickColour(st.Text); if (c.HasValue) { st.Text = c; editor.DocStyleChanged(); } });
+            m.Items.Add("Page colour…", st.Background.HasValue ? Swatch(st.Background.Value) : null, delegate { var c = PickColour(st.Background); if (c.HasValue) { st.Background = c; editor.DocStyleChanged(); } });
+            m.Items.Add("Accent colour (links, quotes, to-dos)…", st.Accent.HasValue ? Swatch(st.Accent.Value) : null, delegate { var c = PickColour(st.Accent); if (c.HasValue) { st.Accent = c; editor.DocStyleChanged(); } });
+            m.Items.Add(new ToolStripSeparator());
+            var reset = m.Items.Add("Reset to the app's look", null, delegate { st.Font = ""; st.Size = 0; st.Text = st.Background = st.Accent = null; editor.DocStyleChanged(); });
+            reset.Enabled = !st.IsEmpty;
+            return m;
+        }
+
+        public void Dispose()
+        {
+            Flush();
+            saveTimer.Dispose(); treeTimer.Dispose(); searchTimer.Dispose();
+            if (vault != null) { vault.Dispose(); vault = null; }
+            View.Dispose(); Sidebar.Dispose();
+        }
+    }
+
+    /// <summary>A small themed text prompt (WinForms has none).</summary>
+    public static class Prompt
+    {
+        public static string Ask(IWin32Window owner, string title, string label, string value)
+        {
+            using (var f = new Form { Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = Theme.Body, Padding = new Padding(14) })
+            {
+                var flow = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
+                var lbl = new Label { Text = label, AutoSize = true, MaximumSize = new Size(420, 0), Margin = new Padding(0, 0, 0, 6) };
+                var box = new TextBox { Text = value ?? "", Width = 420 };
+                var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Width = 420, Margin = new Padding(0, 12, 0, 0) };
+                var ok = Theme.PrimaryButton("OK"); ok.DialogResult = DialogResult.OK;
+                var cancel = Theme.SecondaryButton("Cancel"); cancel.DialogResult = DialogResult.Cancel;
+                buttons.Controls.Add(ok); buttons.Controls.Add(cancel);
+                flow.Controls.Add(lbl); flow.Controls.Add(box); flow.Controls.Add(buttons);
+                f.Controls.Add(flow);
+                f.AcceptButton = ok; f.CancelButton = cancel;
+                Theme.Apply(f);
+                f.BackColor = Theme.Bg;
+                f.Shown += delegate { box.SelectAll(); box.Focus(); };
+                return f.ShowDialog(owner) == DialogResult.OK ? box.Text : null;
+            }
+        }
+    }
+}

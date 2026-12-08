@@ -19,6 +19,10 @@ namespace Konbini
         public static string DefaultView = ViewList;
         public static string WindowSize = SizeLarge;
         public static string BgModel = "";   // "" = use the model recommended for this PC
+        /// <summary>Notes workspace: the vault folder ("" = none picked yet) and the workspace shown last ("tools" or "notes").</summary>
+        public static string NotesVault = "", LastWorkspace = "tools";
+        /// <summary>Name used to turn the Notes workspace on or off (it starts off, like a DefaultOff tool).</summary>
+        public const string NotesName = "Notes workspace";
         public static Rectangle LastBounds = Rectangle.Empty;   // restored size/position, for SizeRemember
         public static bool LastMaximized;
         /// <summary>Tools the user turned off, by name. They're hidden, never built, and their page is freed.</summary>
@@ -30,7 +34,7 @@ namespace Konbini
         public static readonly HashSet<string> FreeGameStores = new HashSet<string>(StringComparer.Ordinal);
 
         /// <summary>Tools that start turned off; the user turns them on in Settings -> Tools (saved in EnabledTools).</summary>
-        public static readonly HashSet<string> DefaultOff = new HashSet<string>(StringComparer.Ordinal) { "Free Games" };
+        public static readonly HashSet<string> DefaultOff = new HashSet<string>(StringComparer.Ordinal) { "Free Games", NotesName };
         /// <summary>Default-off tools the user turned on.</summary>
         public static readonly HashSet<string> EnabledTools = new HashSet<string>(StringComparer.Ordinal);
 
@@ -60,6 +64,8 @@ namespace Konbini
                     if (k == "theme" && (v == ThemeSystem || v == ThemeLight || v == ThemeDark)) ThemeMode = v;
                     else if (k == "defaultView" && (v == ViewList || v == ViewThumbnails)) DefaultView = v;
                     else if (k == "bgModel" && System.Text.RegularExpressions.Regex.IsMatch(v, "^[a-z]{1,16}$")) BgModel = v;
+                    else if (k == "notesVault") NotesVault = v;
+                    else if (k == "lastWorkspace" && (v == "tools" || v == "notes")) LastWorkspace = v;
                     else if (k == "windowSize" && (v == SizeLarge || v == SizeMedium || v == SizeMaximized || v == SizeRemember)) WindowSize = v;
                     else if (k == "lastMaximized") LastMaximized = v == "1";
                     else if (k == "freeGameStores") { FreeGameStores.Clear(); foreach (var n in v.Split('|')) if (n.Trim().Length > 0) FreeGameStores.Add(n.Trim()); }
@@ -90,7 +96,7 @@ namespace Konbini
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-                File.WriteAllLines(FilePath, new[] { "theme=" + ThemeMode, "defaultView=" + DefaultView, "windowSize=" + WindowSize, "bgModel=" + BgModel,
+                File.WriteAllLines(FilePath, new[] { "theme=" + ThemeMode, "defaultView=" + DefaultView, "windowSize=" + WindowSize, "bgModel=" + BgModel, "notesVault=" + NotesVault, "lastWorkspace=" + LastWorkspace,
                     "lastBounds=" + LastBounds.X + "," + LastBounds.Y + "," + LastBounds.Width + "," + LastBounds.Height,
                     "lastMaximized=" + (LastMaximized ? "1" : "0"), "disabledTools=" + string.Join("|", DisabledTools.OrderBy(n => n).ToArray()), "enabledTools=" + string.Join("|", EnabledTools.OrderBy(n => n).ToArray()),
                     "favoriteTools=" + string.Join("|", FavoriteTools.ToArray()), "freeGameStores=" + string.Join("|", FreeGameStores.OrderBy(n => n).ToArray()) });
