@@ -63,15 +63,16 @@ Check 'files in its batch' ($panel -ne $null -and $panel.Files.Length -eq 3) "fi
 
 # Busy: going Home is refused (message answered by a timer)
 $script:boxes = 0
-$t = New-Object Windows.Forms.Timer; $t.Interval = 250
-$t.add_Tick({ if ([Windows.Forms.Form]::ActiveForm -eq $null) { $script:boxes++; [Windows.Forms.SendKeys]::SendWait('{ENTER}') } }); $t.Start()
+$themeT = $asm.GetType('Konbini.Theme')
+$themeT.GetField('MessageAnswer').SetValue($null, [Func[string,string,Windows.Forms.MessageBoxButtons,Nullable[Windows.Forms.DialogResult]]]{ param($tx,$cap,$b) $script:boxes++; [Nullable[Windows.Forms.DialogResult]][Windows.Forms.DialogResult]::OK })
+$t = New-Object Windows.Forms.Timer; $t.Interval = 250; $t.Start()
 $panel.GetType().GetProperty('Busy').SetValue($panel, $true)
 $nav.SelectedIndex = 0; Pump 800
 Check 'Home blocked while busy' ("$($nav.SelectedItem.Name)" -eq 'Background Remover' -and $panel.Files.Length -eq 3 -and $script:boxes -gt 0)
 $panel.GetType().GetProperty('Busy').SetValue($panel, $false)
 $nav.SelectedIndex = 0; Pump 500
 Check 'Home after the run, batch cleared' ("$($nav.SelectedItem.Name)" -eq 'Home' -and $panel.Files.Length -eq 0)
-$t.Stop()
+$t.Stop(); $themeT.GetField('MessageAnswer').SetValue($null, $null)
 
 # Remove selected / Clear on Home update the suggestions
 $homeView.Analyse([string[]]@("$work\a.jpg", "$work\doc.pdf")); WaitFor { $homeView.Last -ne $null -and $homeView.Last.Images -eq 1 } | Out-Null

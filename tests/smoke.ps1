@@ -53,7 +53,7 @@ Check 'nav keeps its window handle after Show + Flush (drag-drop stays registere
 function Get-Panel { Find-Ctl $form { param($x) $x.GetType().Name -eq 'BatchImagePanel' -and $x.Visible } }
 function Open-Tool($name) { for ($i = 0; $i -lt $nav.Items.Count; $i++) { if ("$($nav.Items[$i].Name)" -eq $name) { $nav.SelectedIndex = $i } }; Pump 200; Get-Panel }
 function Run-Panel($p) {
-    $btn = Find-Ctl $p { param($x) $x -is [Windows.Forms.Button] -and $x.Text -like '*images' -and $x.BackColor.B -gt 200 -and $x.ForeColor -eq [Drawing.Color]::White }
+    $btn = Find-Ctl $p { param($x) $x -is [Windows.Forms.Button] -and $x.Text -like '*images' -and $x.Tag -eq 'primary' }
     $btn.PerformClick()
     WaitFor { -not $p.Busy -and ($p.List.Items | Where-Object { $_.SubItems[3].Text -in '', 'Waiting…' }).Count -eq 0 } | Out-Null
 }
