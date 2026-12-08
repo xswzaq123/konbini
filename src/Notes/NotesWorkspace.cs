@@ -121,13 +121,13 @@ namespace Konbini.Notes
             kindBox.Items.AddRange(KindNames); kindBox.SelectedIndex = 0;
             kindBox.SelectedIndexChanged += delegate { if (!syncingKind && kindBox.SelectedIndex >= 0) { editor.SetBlockKind(Kinds[kindBox.SelectedIndex]); editor.Focus(); } };
             toolbar.Controls.Add(kindBox);
-            Tool("B", "Bold (Ctrl+B)", editor.ToggleBold, FontStyle.Bold);
-            Tool("I", "Italic (Ctrl+I)", editor.ToggleItalic, FontStyle.Italic);
-            Tool("S", "Strikethrough (Ctrl+Shift+X)", editor.ToggleStrike, FontStyle.Strikeout);
-            Tool("</>", "Inline code (Ctrl+E)", editor.ToggleCode, FontStyle.Regular);
-            var colourBtn = Tool("A ▾", "Text colour", null, FontStyle.Bold);
+            boldBtn = Tool("B", "Bold (Ctrl+B)", editor.ToggleBold, FontStyle.Bold);
+            italicBtn = Tool("I", "Italic (Ctrl+I)", editor.ToggleItalic, FontStyle.Italic);
+            strikeBtn = Tool("S", "Strikethrough (Ctrl+Shift+X)", editor.ToggleStrike, FontStyle.Strikeout);
+            codeBtn = Tool("</>", "Inline code (Ctrl+E)", editor.ToggleCode, FontStyle.Regular);
+            var colourBtn = colourBtn0 = Tool("A ▾", "Text colour", null, FontStyle.Bold);
             colourBtn.Click += delegate { ColourMenu(false).Show(colourBtn, new Point(0, colourBtn.Height)); };
-            var markBtn = Tool("Highlight ▾", "Highlight (Ctrl+Shift+H)", null, FontStyle.Regular);
+            var markBtn = markBtn0 = Tool("Highlight ▾", "Highlight (Ctrl+Shift+H)", null, FontStyle.Regular);
             markBtn.Click += delegate { ColourMenu(true).Show(markBtn, new Point(0, markBtn.Height)); };
             Tool("Drawing", "Insert a drawing (or type / on an empty line)", editor.InsertDrawing, FontStyle.Regular);
             Tool("Board", "Insert a kanban board (or type / on an empty line)", editor.InsertBoard, FontStyle.Regular);
@@ -140,7 +140,7 @@ namespace Konbini.Notes
             exportBtn.Click += delegate { ExportMenu().Show(exportBtn, new Point(0, exportBtn.Height)); };
 
             editor.Changed += delegate { dirty = true; savedLbl.Text = "Editing…"; saveTimer.Stop(); saveTimer.Start(); };
-            editor.SelectionChanged += delegate { SyncKind(); pane.Sync(editor.SelectedHtmlData); };
+            editor.SelectionChanged += delegate { SyncKind(); SyncFormatButtons(); pane.Sync(editor.SelectedHtmlData); };
             editor.ImagePath = delegate(string rel) { try { return vault == null ? null : vault.Full(rel); } catch (Exception) { return null; } };
             editor.MyBlocks = delegate { return BlockLibrary.List(vault); };
             editor.BlockGalleryRequested += ShowGallery;
@@ -154,6 +154,33 @@ namespace Konbini.Notes
             saveTimer.Tick += delegate { saveTimer.Stop(); Flush(); };
 
             SetVault(Settings.NotesVault);
+        }
+
+        Button boldBtn, italicBtn, strikeBtn, codeBtn, colourBtn0, markBtn0;
+
+        /// <summary>The state of each format button (what the selection, or the caret's typing style, has). Public for tests.</summary>
+        public bool FormatActive(string which)
+        {
+            var b = which == "bold" ? boldBtn : which == "italic" ? italicBtn : which == "strike" ? strikeBtn : which == "code" ? codeBtn : which == "colour" ? colourBtn0 : markBtn0;
+            return b != null && (b.Tag as string) == Theme.ToggleOn;
+        }
+
+        void SyncFormatButtons()
+        {
+            SetOn(boldBtn, editor.StyleActive(s => s.Bold));
+            SetOn(italicBtn, editor.StyleActive(s => s.Italic));
+            SetOn(strikeBtn, editor.StyleActive(s => s.Strike));
+            SetOn(codeBtn, editor.StyleActive(s => s.Code));
+            SetOn(colourBtn0, editor.StyleActive(s => s.Fore.HasValue));
+            SetOn(markBtn0, editor.StyleActive(s => s.Back.HasValue));
+        }
+
+        static void SetOn(Button b, bool on)
+        {
+            if (b == null) return;
+            string t = on ? Theme.ToggleOn : Theme.ToggleOff;
+            if ((b.Tag as string) == t) return;
+            b.Tag = t; Theme.Apply(b);
         }
 
         Button Tool(string text, string tip, Action act, FontStyle fs)

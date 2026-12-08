@@ -41,6 +41,14 @@ $v.PasteMarkdown("pasted **md**")
 Check "paste parses Markdown" ($MD::Write($v.Document) -match 'pasted \*\*md\*\*')
 $v.Document = $MD::Parse("# A`n`nb`n"); $v.SelectAll(); $v.SetBlockKind([Enum]::Parse($asm.GetType('Konbini.Notes.BlockKind'), 'Bullet'))
 Check "block kind change" ($MD::Write($v.Document) -eq "- A`n- b`n")
+# Word-like toggles: no selection, bold stays on across typing and Enter until switched off
+$v.Document = $MD::Parse("`n"); $v.SelectAll()
+$v.ToggleBold(); T "ab"; E; T "c"
+Check "bold toggled with no selection stays on across Enter" ($MD::Write($v.Document) -match '\*\*ab\*\*' -and $MD::Write($v.Document) -match '\*\*c\*\*')
+Check "bold is reported active" $v.StyleActive([Func[object,bool]]{ param($s) $s.Bold })
+$v.ToggleBold(); T "d"
+Check "toggling off makes typing plain" ($MD::Write($v.Document) -match '\*\*c\*\*d')
+Check "bold is reported inactive" (-not $v.StyleActive([Func[object,bool]]{ param($s) $s.Bold }))
 $f.Close()
 
 # ---------- drawings ----------
@@ -447,6 +455,10 @@ try {
     $ws.Open('Alpha 2.md'); Pump 100
     $ed = $ws.GetType().GetField('editor', $NI).GetValue($ws); $ed.InsertText('Hello'); $ws.Flush()
     Check "autosave writes the note" ((Get-Content "$root\Alpha 2.md" -Raw) -eq "Hello`n")
+    $ed.ToggleBold(); $ed.ToggleItalic()
+    Check "toolbar B and I show active with no selection" ($ws.FormatActive('bold') -and $ws.FormatActive('italic') -and -not $ws.FormatActive('strike'))
+    $ed.ToggleBold()
+    Check "toolbar B goes inactive when toggled off" (-not $ws.FormatActive('bold') -and $ws.FormatActive('italic'))
     $SettingsT.GetMethod('SetEnabled', [type[]]@([string], [bool])).Invoke($null, @('Notes workspace', $false)); $SettingsT.GetMethod('Save').Invoke($null, $null); Pump 300
     Check "turning Notes off frees it and returns to Tools" (-not $sw.Visible -and $form.GetType().GetField('notes', $NI).GetValue($form) -eq $null -and -not $form.GetType().GetField('inNotes', $NI).GetValue($form))
     $form.Close(); Pump 200

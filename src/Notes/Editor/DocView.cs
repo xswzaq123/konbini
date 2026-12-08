@@ -924,6 +924,9 @@ namespace Konbini.Notes
             return any;
         }
 
+        /// <summary>True when the whole selection (or, with no selection, the typing style) has the format. Drives the toolbar's active look.</summary>
+        public bool StyleActive(Func<TextStyle, bool> test) { return AllSelected(test); }
+
         public void ToggleBold() { bool on = !AllSelected(s => s.Bold); Format(s => s.WithBold(on)); }
         public void ToggleItalic() { bool on = !AllSelected(s => s.Italic); Format(s => s.WithItalic(on)); }
         public void ToggleStrike() { bool on = !AllSelected(s => s.Strike); Format(s => s.WithStrike(on)); }
