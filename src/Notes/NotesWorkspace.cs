@@ -121,6 +121,7 @@ namespace Konbini.Notes
             colourBtn.Click += delegate { ColourMenu(false).Show(colourBtn, new Point(0, colourBtn.Height)); };
             var markBtn = Tool("Highlight ▾", "Highlight (Ctrl+Shift+H)", null, FontStyle.Regular);
             markBtn.Click += delegate { ColourMenu(true).Show(markBtn, new Point(0, markBtn.Height)); };
+            Tool("Drawing", "Insert a drawing (or type / on an empty line)", editor.InsertDrawing, FontStyle.Regular);
             Tool("Link", "Link to a web page or another note", AskLink, FontStyle.Regular);
             Tool("Clear", "Remove formatting from the selection", editor.ClearFormatting, FontStyle.Regular);
             var styleBtn = Tool("Note style ▾", "Font, size and colours of the whole note", null, FontStyle.Regular);
@@ -432,6 +433,7 @@ namespace Konbini.Notes
             if (!dirty || current == null || vault == null) return;
             try
             {
+                DrawAssets.Sync(editor.Document, current, vault);
                 vault.Write(current, MarkdownIO.Write(editor.Document));
                 dirty = false;
                 savedLbl.Text = "Saved " + DateTime.Now.ToString("t");

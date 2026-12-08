@@ -26,7 +26,7 @@ namespace Konbini.Notes
     /// place. Markdown typed at the start of a line or around words turns into formatting, Obsidian-style. Text is drawn
     /// with GDI (TextRenderer), which is crisp. Only blocks in view are painted; each block's layout is cached until it
     /// changes. Undo keeps whole-document snapshots (notes are small), with typing grouped into one step.</summary>
-    public class DocView : ScrollableControl
+    public partial class DocView : ScrollableControl
     {
         NoteDoc doc = new NoteDoc { Blocks = { Block.Of(BlockKind.Paragraph, "") } };
         DocPos caret, anchor;
@@ -69,6 +69,7 @@ namespace Konbini.Notes
             {
                 doc = value ?? new NoteDoc();
                 if (doc.Blocks.Count == 0) doc.Blocks.Add(Block.Of(BlockKind.Paragraph, ""));
+                canvas = null;
                 layouts.Clear(); undo.Clear(); redo.Clear(); lastEditKind = null;
                 caret = anchor = new DocPos(0, 0); typing = null;
                 ClearFonts();
@@ -208,7 +209,13 @@ namespace Konbini.Notes
             if (layouts.TryGetValue(b, out L) && L.Version == b.Version && L.Width == width && L.Block == b) { L.SpaceAbove = SpaceAboveFor(b, index); return L; }
             L = new BlockLayout { Version = b.Version, Width = width, Block = b, TextX = IndentPx(b), SpaceAbove = SpaceAboveFor(b, index) };
             int avail = Math.Max(40, width - L.TextX - (b.Kind == BlockKind.Code || b.Kind == BlockKind.Raw ? 14 : 0));
-            if (b.Kind == BlockKind.Divider)
+            if (b.Kind == BlockKind.Drawing)
+            {
+                var dm = b.GetModel(); int dh = dm != null ? dm.Height : 96;
+                L.Lines.Add(new Line { Start = 0, End = 0, Y = 0, H = dh, Ascent = 0 });
+                L.Height = dh;
+            }
+            else if (b.Kind == BlockKind.Divider)
             {
                 L.Lines.Add(new Line { Start = 0, End = 0, Y = 0, H = (int)(BaseSize * 2.2), Ascent = 0 });
                 L.Height = L.Lines[0].H;
@@ -398,6 +405,13 @@ namespace Konbini.Notes
                 int top = bl.Top + sy;
                 if (top > ClientSize.Height || top + bl.Height < -40) continue;
                 int tx = x0 + bl.TextX;
+                if (b.Kind == BlockKind.Drawing)
+                {
+                    PaintDrawing(g, b, new Rectangle(x0, top, TextWidth, bl.Height));
+                    if (HasSelection && i >= sel0.Block && i <= sel1.Block && !(i == sel1.Block && sel1.Offset == 0 && sel0.Block != sel1.Block))
+                        using (var sb = new SolidBrush(Color.FromArgb(70, selColor))) g.FillRectangle(sb, x0, top, TextWidth, bl.Height);
+                    continue;
+                }
                 // block decorations
                 if (b.Kind == BlockKind.Divider)
                 {
@@ -488,7 +502,7 @@ namespace Konbini.Notes
                 if (b.Text.Length == 0 && i == caret.Block && doc.Blocks.Count == 1 && Focused)
                     TextRenderer.DrawText(g, "Start writing… type # for a heading, - for a list, [] for a to-do", FontFor(b, TextStyle.Plain), new Point(tx, top + bl.Lines[0].Y + (bl.Lines[0].H - FontFor(b, TextStyle.Plain).Height) / 2), Blend(TextColor, PageColor, 0.6f), MeasureFlags);
             }
-            if (Focused && caretOn && !HasSelection && !readOnly && Cur.Kind != BlockKind.Divider)
+            if (Focused && caretOn && !HasSelection && !readOnly && !Cur.IsAtom)
             {
                 var r = CaretRect(caret);
                 using (var br = new SolidBrush(TextColor)) g.FillRectangle(br, r);
@@ -560,6 +574,7 @@ namespace Konbini.Notes
             if (from.Count == 0) return;
             to.Add(new Snap { Doc = doc.Clone(), Caret = caret, Anchor = anchor });
             var s = from[from.Count - 1]; from.RemoveAt(from.Count - 1);
+            canvas = null;
             doc = s.Doc; caret = Clamp(s.Caret); anchor = Clamp(s.Anchor);
             lastEditKind = null; layouts.Clear(); typing = null;
             Edited(false);
@@ -595,9 +610,9 @@ namespace Konbini.Notes
             else
             {
                 var last = doc.Blocks[z.Block];
-                if (first.Kind == BlockKind.Divider) { first = ConvertDivider(a.Block); }
+                if (first.IsAtom) { first = ConvertDivider(a.Block); }
                 first.Remove(a.Offset, first.Text.Length - a.Offset);
-                if (last.Kind != BlockKind.Divider) AppendFrom(first, last, z.Offset);
+                if (!last.IsAtom) AppendFrom(first, last, z.Offset);
                 doc.Blocks.RemoveRange(a.Block + 1, z.Block - a.Block);
             }
             caret = anchor = a;
@@ -638,9 +653,10 @@ namespace Konbini.Notes
         public void InsertText(string s)
         {
             if (readOnly || string.IsNullOrEmpty(s)) return;
+            DeactivateDrawing();
             Checkpoint(s.Length == 1 && s != " " ? "type" : s == " " ? "type" : "paste");
             DeleteSelection();
-            if (Cur.Kind == BlockKind.Divider)
+            if (Cur.IsAtom)
             {   // typing on a divider starts a paragraph after it
                 doc.Blocks.Insert(caret.Block + 1, Block.Of(BlockKind.Paragraph, ""));
                 caret = anchor = new DocPos(caret.Block + 1, 0);
@@ -721,10 +737,11 @@ namespace Konbini.Notes
         void EnterKey(bool soft)
         {
             if (readOnly) return;
+            DeactivateDrawing();
             Checkpoint("enter");
             DeleteSelection();
             var b = Cur;
-            if (b.Kind == BlockKind.Divider)
+            if (b.IsAtom)
             {
                 doc.Blocks.Insert(caret.Block + 1, Block.Of(BlockKind.Paragraph, ""));
                 caret = anchor = new DocPos(caret.Block + 1, 0); Edited(); return;
@@ -776,7 +793,7 @@ namespace Konbini.Notes
             if (readOnly) return;
             if (HasSelection) { Checkpoint("delete"); DeleteSelection(); Edited(); return; }
             var b = Cur;
-            if (caret.Offset > 0 && b.Kind != BlockKind.Divider)
+            if (caret.Offset > 0 && !b.IsAtom)
             {
                 Checkpoint("backspace");
                 int n = word ? caret.Offset - WordLeft(b.Text, caret.Offset) : 1;
@@ -787,12 +804,12 @@ namespace Konbini.Notes
             }
             Checkpoint("join");
             // at the start: a formatted block becomes a paragraph first, then joins the one above
-            if (b.Kind == BlockKind.Divider) { doc.Blocks.RemoveAt(caret.Block); if (doc.Blocks.Count == 0) doc.Blocks.Add(Block.Of(BlockKind.Paragraph, "")); caret = anchor = Clamp(new DocPos(caret.Block - 1, int.MaxValue)); Edited(); return; }
+            if (b.IsAtom) { doc.Blocks.RemoveAt(caret.Block); if (doc.Blocks.Count == 0) doc.Blocks.Add(Block.Of(BlockKind.Paragraph, "")); caret = anchor = Clamp(new DocPos(caret.Block - 1, int.MaxValue)); Edited(); return; }
             if (b.IsList && b.Indent > 0) { b.Indent--; b.Touch(); Edited(); return; }
             if (b.Kind != BlockKind.Paragraph) { if (b.Kind == BlockKind.Code || b.Kind == BlockKind.Raw) { var nb = Block.Of(BlockKind.Paragraph, b.Text); doc.Blocks[caret.Block] = nb; } else { b.Kind = BlockKind.Paragraph; b.Touch(); } Edited(); return; }
             if (caret.Block == 0) { Edited(); return; }
             var prev = doc.Blocks[caret.Block - 1];
-            if (prev.Kind == BlockKind.Divider) { doc.Blocks.RemoveAt(caret.Block - 1); caret = anchor = new DocPos(caret.Block - 1, 0); Edited(); return; }
+            if (prev.IsAtom) { doc.Blocks.RemoveAt(caret.Block - 1); caret = anchor = new DocPos(caret.Block - 1, 0); Edited(); return; }
             int at = prev.Text.Length;
             AppendFrom(prev, b, 0);
             doc.Blocks.RemoveAt(caret.Block);
@@ -805,7 +822,7 @@ namespace Konbini.Notes
             if (readOnly) return;
             if (HasSelection) { Checkpoint("delete"); DeleteSelection(); Edited(); return; }
             var b = Cur;
-            if (b.Kind == BlockKind.Divider) { Checkpoint("delete"); doc.Blocks.RemoveAt(caret.Block); if (doc.Blocks.Count == 0) doc.Blocks.Add(Block.Of(BlockKind.Paragraph, "")); caret = anchor = Clamp(new DocPos(caret.Block, 0)); Edited(); return; }
+            if (b.IsAtom) { Checkpoint("delete"); doc.Blocks.RemoveAt(caret.Block); if (doc.Blocks.Count == 0) doc.Blocks.Add(Block.Of(BlockKind.Paragraph, "")); caret = anchor = Clamp(new DocPos(caret.Block, 0)); Edited(); return; }
             if (caret.Offset < b.Text.Length)
             {
                 Checkpoint("deletefwd");
@@ -816,7 +833,7 @@ namespace Konbini.Notes
             if (caret.Block + 1 >= doc.Blocks.Count) return;
             Checkpoint("join");
             var next = doc.Blocks[caret.Block + 1];
-            if (next.Kind != BlockKind.Divider) AppendFrom(b, next, 0);
+            if (!next.IsAtom) AppendFrom(b, next, 0);
             doc.Blocks.RemoveAt(caret.Block + 1);
             Edited();
         }
@@ -1011,7 +1028,7 @@ namespace Konbini.Notes
             var frag = MarkdownIO.Parse(md);
             Checkpoint("paste");
             DeleteSelection();
-            if (Cur.Kind == BlockKind.Divider) { doc.Blocks.Insert(caret.Block + 1, Block.Of(BlockKind.Paragraph, "")); caret = anchor = new DocPos(caret.Block + 1, 0); }
+            if (Cur.IsAtom) { doc.Blocks.Insert(caret.Block + 1, Block.Of(BlockKind.Paragraph, "")); caret = anchor = new DocPos(caret.Block + 1, 0); }
             var blocks = frag.Blocks.Select(x => { var c = x.Clone(); c.Touch(); return c; }).ToList();
             var cur = Cur;
             if (blocks.Count == 1 && blocks[0].Kind == BlockKind.Paragraph && !md.Contains("\n\n"))
@@ -1062,6 +1079,7 @@ namespace Konbini.Notes
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
+            if (DrawKeyDown(e)) { e.Handled = true; e.SuppressKeyPress = true; return; }
             bool ctrl = e.Control, shift = e.Shift;
             bool handled = true;
             switch (e.KeyCode)
@@ -1124,13 +1142,16 @@ namespace Konbini.Notes
             char c = e.KeyChar;
             if (c < ' ' || c == 127) return;   // control characters are handled in KeyDown
             if (ModifierKeys == Keys.Control) return;
+            if (canvas != null && canvas.KeyPress(c)) { e.Handled = true; return; }
             InsertText(c.ToString());
+            if (c == '/') MaybeSlashMenu();
             e.Handled = true;
         }
 
         void MoveTo(DocPos p, bool extend)
         {
             caret = Clamp(p); if (!extend) anchor = caret;
+            if (canvas != null && doc.Blocks[caret.Block] != canvas.Block) DeactivateDrawing();
             typing = null; stickyX = -1;
             EnsureCaretVisible(); ResetBlink(); Invalidate(); FireSelection();
         }
@@ -1195,6 +1216,7 @@ namespace Konbini.Notes
             base.OnMouseDown(e);
             Focus();
             if (e.Button != MouseButtons.Left) return;
+            if (DrawMouseDown(e)) return;
             // to-do box
             int bi = BlockAtY(e.Y);
             if (bi >= 0 && doc.Blocks[bi].Kind == BlockKind.Todo)
@@ -1242,6 +1264,7 @@ namespace Konbini.Notes
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (DrawMouseMove(e)) return;
             if (dragging && e.Button == MouseButtons.Left)
             {
                 var p = HitTest(e.Location);
@@ -1256,7 +1279,7 @@ namespace Konbini.Notes
             Cursor = box || (link != null && (link.StartsWith("[[") || ModifierKeys == Keys.Control)) ? Cursors.Hand : Cursors.IBeam;
         }
 
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); dragging = false; }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); dragging = false; DrawMouseUp(e); }
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
@@ -1292,7 +1315,7 @@ namespace Konbini.Notes
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { blink.Dispose(); ClearFonts(); }
+            if (disposing) { blink.Dispose(); ClearFonts(); DisposeDrawing(); }
             base.Dispose(disposing);
         }
     }

@@ -56,6 +56,7 @@ namespace Konbini.Notes
         static readonly Regex Heading = new Regex(@"^(#{1,6})\s+(.*?)\s*#*\s*$");
         static readonly Regex BulletRx = new Regex(@"^(\s*)[-*+]\s+(\[( |x|X)\]\s+)?(.*)$");
         static readonly Regex NumberRx = new Regex(@"^(\s*)\d{1,9}[.)]\s+(.*)$");
+        static readonly Regex ImageRx = new Regex(@"^!\[[^\]]*\]\(assets/[^)\r\n]+\.svg\)\s*$");
         static readonly Regex FenceRx = new Regex(@"^(\s*)(```+|~~~+)\s*(.*)$");
 
         static Block ReadBlock(List<string> lines, ref int i)
@@ -72,6 +73,13 @@ namespace Konbini.Notes
                 while (j < lines.Count && !lines[j].TrimStart().StartsWith(fence.Substring(0, 3))) { body.Add(lines[j]); j++; }
                 bool closed = j < lines.Count;
                 i = closed ? j + 1 : j;
+                if (info.Equals("konbini-drawing", StringComparison.OrdinalIgnoreCase))
+                {
+                    var db = new Block { Kind = BlockKind.Drawing, Lang = info, Data = string.Join("\n", body) };
+                    // the picture line Konbini writes after the fence (for Obsidian) belongs to the drawing
+                    if (closed && i < lines.Count && ImageRx.IsMatch(lines[i])) { db.Image = lines[i].Trim(); i++; }
+                    return db;
+                }
                 if (info.StartsWith("konbini-", StringComparison.OrdinalIgnoreCase))
                     return new Block { Kind = BlockKind.Raw, Lang = info, Text = string.Join("\n", body) };
                 return new Block { Kind = BlockKind.Code, Lang = info, Text = string.Join("\n", body) };
@@ -345,6 +353,8 @@ namespace Konbini.Notes
                 case BlockKind.Divider: return "---";
                 case BlockKind.Code:
                     { string f = b.Text.Contains("```") ? "~~~~" : "```"; return f + b.Lang + "\n" + b.Text + "\n" + f; }
+                case BlockKind.Drawing:
+                    return "```konbini-drawing\n" + b.Data + "\n```" + (b.Image != null ? "\n" + b.Image : "");
                 case BlockKind.Raw:
                     return b.Lang.Length > 0 ? "```" + b.Lang + "\n" + b.Text + "\n```" : b.Text;
                 default: return InlineMarkdown(b);

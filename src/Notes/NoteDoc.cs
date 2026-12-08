@@ -41,7 +41,7 @@ namespace Konbini.Notes
         }
     }
 
-    public enum BlockKind { Paragraph, Heading1, Heading2, Heading3, Bullet, Numbered, Todo, Quote, Code, Divider, Raw }
+    public enum BlockKind { Paragraph, Heading1, Heading2, Heading3, Bullet, Numbered, Todo, Quote, Code, Divider, Raw, Drawing }
 
     /// <summary>One block of a note. Text blocks keep one style per character; Code and Raw keep plain text.
     /// <see cref="Source"/> is the block's original Markdown (with the blank lines after it). It's written back unchanged
@@ -55,10 +55,33 @@ namespace Konbini.Notes
         public int Indent;            // list nesting, 0-based
         public string Lang = "";      // code fence language; for Raw, the fence info (e.g. "konbini-kanban") or "" for other raw markdown
         public string Source;         // original markdown, or null once edited
+        public string Data;           // Drawing: the JSON in its konbini-drawing fence (Text stays empty)
+        public string Image;          // Drawing: the "![](assets/….svg)" line that follows the fence, or null
         /// <summary>Bumped on every change, so the editor knows when its cached layout of this block is stale.</summary>
         public int Version;
 
-        public bool IsText { get { return Kind != BlockKind.Code && Kind != BlockKind.Raw && Kind != BlockKind.Divider; } }
+        public bool IsText { get { return Kind != BlockKind.Code && Kind != BlockKind.Raw && Kind != BlockKind.Divider && Kind != BlockKind.Drawing; } }
+        /// <summary>Blocks with no text of their own (divider, drawing): the caret sits beside them, never inside.</summary>
+        public bool IsAtom { get { return Kind == BlockKind.Divider || Kind == BlockKind.Drawing; } }
+
+        DrawModel model; string modelData; bool modelTried;
+        /// <summary>The parsed drawing (cached while Data is unchanged); null if the JSON can't be read.</summary>
+        public DrawModel GetModel()
+        {
+            if (Kind != BlockKind.Drawing) return null;
+            if (!modelTried || modelData != Data) { model = DrawModel.Parse(Data); modelData = Data; modelTried = true; }
+            return model;
+        }
+
+        /// <summary>Stores the (mutated) model back as the block's JSON.</summary>
+        public void SetModel(DrawModel m) { Data = m.ToJson(); model = m; modelData = Data; modelTried = true; Touch(); }
+
+        public static Block NewDrawing()
+        {
+            var b = new Block { Kind = BlockKind.Drawing, Lang = "konbini-drawing" };
+            b.SetModel(new DrawModel());
+            return b;
+        }
         public bool IsList { get { return Kind == BlockKind.Bullet || Kind == BlockKind.Numbered || Kind == BlockKind.Todo; } }
 
         public static Block Of(BlockKind k, string text)
@@ -70,7 +93,7 @@ namespace Konbini.Notes
 
         public Block Clone()
         {
-            return new Block { Kind = Kind, Text = Text, Styles = new List<TextStyle>(Styles), Checked = Checked, Indent = Indent, Lang = Lang, Source = Source };
+            return new Block { Kind = Kind, Text = Text, Styles = new List<TextStyle>(Styles), Checked = Checked, Indent = Indent, Lang = Lang, Source = Source, Data = Data, Image = Image };
         }
 
         /// <summary>Marks the block edited, so it's written fresh from the model.</summary>
