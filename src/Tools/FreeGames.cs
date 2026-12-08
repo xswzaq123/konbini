@@ -360,7 +360,7 @@ namespace Konbini
         {
             Game = g;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Cursor = Cursors.Hand;
+            Cursor = Cursors.Hand; TabStop = true;
             AccessibleName = g.Name;
             AccessibleRole = AccessibleRole.Link;
         }
@@ -382,6 +382,10 @@ namespace Konbini
             return bmp;
         }
 
+        protected override bool IsInputKey(Keys k) { return k == Keys.Enter || k == Keys.Space || base.IsInputKey(k); }
+        protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { e.Handled = true; OnClick(EventArgs.Empty); } }
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
         protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
 
@@ -414,7 +418,7 @@ namespace Konbini
                 else using (var b = new SolidBrush(Theme.Input)) g.FillRectangle(b, coverRect);
                 if (Game.Ended) using (var b = new SolidBrush(Color.FromArgb(150, 0, 0, 0))) g.FillRectangle(b, coverRect);
                 g.Restore(state);
-                using (var p = new Pen(hover ? Theme.Accent : Theme.Border)) g.DrawPath(p, path);
+                using (var p = new Pen(hover || Focused ? Theme.Accent : Theme.Border, Focused ? 2f : 1f)) g.DrawPath(p, path);
                 DrawBadges(g, GamerPower.StoresOf(Game));
                 if (Game.Ended) DrawEnded(g);
 
