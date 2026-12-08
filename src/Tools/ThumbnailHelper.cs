@@ -188,8 +188,6 @@ namespace Konbini
             {
                 var sc = p;
                 sc.AutoScroll = false; sc.HorizontalScroll.Maximum = 0; sc.HorizontalScroll.Visible = false; sc.HorizontalScroll.Enabled = false; sc.AutoScroll = true;
-                EventHandler theme = delegate { if (sc.IsHandleCreated) Theme.NativeTheme(sc, Theme.IsDark ? "DarkMode_Explorer" : null); };
-                sc.HandleCreated += theme; sc.BackColorChanged += theme;
             }
 
             openBtn.Click += delegate { OpenDialog(); };
@@ -679,7 +677,6 @@ namespace Konbini
                 }
             }
             Theme.Apply(tiles);
-            if (tiles.IsHandleCreated) Theme.NativeTheme(tiles, Theme.IsDark ? "DarkMode_Explorer" : null);
             tiles.ResumeLayout();
         }
 

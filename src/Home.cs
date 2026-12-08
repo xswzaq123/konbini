@@ -217,7 +217,8 @@ namespace Konbini
 
         public HomeView()
         {
-            Dock = DockStyle.Fill; AutoScroll = true;
+            Dock = DockStyle.Fill;
+            var scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true };   // the slim themed scrollbar is attached to this (Theme.Apply)
             body = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, RowCount = 6, Margin = Padding.Empty };
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             body.RowStyles.Add(new RowStyle(SizeType.Absolute, ZoneTall));   // drop zone (shrinks once files are added)
@@ -266,9 +267,8 @@ namespace Konbini
             body.Controls.Add(summary, 0, 3);
             body.Controls.Add(cards, 0, 4);
             body.Controls.Add(unsupported, 0, 5);
-            Controls.Add(body);
+            scroller.Controls.Add(body); Controls.Add(scroller);
             body.Resize += delegate { FitCards(); };
-            BackColorChanged += delegate { Theme.NativeTheme(this, Theme.IsDark ? "DarkMode_Explorer" : null); };
 
             // The whole page is a drop target, not just the zone.
             AllowDrop = Thread.CurrentThread.GetApartmentState() == ApartmentState.STA;

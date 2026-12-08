@@ -61,7 +61,8 @@ namespace Konbini.Notes
             boardBtn = new Button { Text = "+  New board", Dock = DockStyle.Top, Height = 32, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand };
             boardBtn.FlatAppearance.BorderSize = 0;
             boardBtn.Click += delegate { NewBoard(SelectedFolder()); };
-            tree = new TreeView { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, HideSelection = false, ShowLines = false, FullRowSelect = false, ItemHeight = 26, AllowDrop = true, LabelEdit = false, DrawMode = TreeViewDrawMode.OwnerDrawText, Indent = 14 };
+            // Owner-drawn end to end (row, selection pill, hover, chevron, text): no native theme, so Windows paints no selection of its own.
+            tree = new NoteTree { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, HideSelection = false, ShowLines = false, ShowRootLines = false, ShowPlusMinus = false, FullRowSelect = true, ItemHeight = 28, AllowDrop = true, LabelEdit = false, DrawMode = TreeViewDrawMode.OwnerDrawAll, Indent = 16 };
             hits = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Visible = false, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 40 };
             Sidebar.Controls.Add(tree); Sidebar.Controls.Add(hits);
             Sidebar.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 6 });
@@ -90,14 +91,16 @@ namespace Konbini.Notes
                 if (node == null || target == node) return;
                 Try(() => { var moved = vault.Move(Rel(node), folder); if (!IsDir(node) && Rel(node) == current) current = moved; RefreshTree(); });
             };
-            tree.DrawNode += (s, e) =>
-            {
-                if (e.Bounds.Width <= 0) return;
-                bool sel = e.Node == tree.SelectedNode;
-                var r = new Rectangle(e.Bounds.X, e.Bounds.Y, tree.ClientSize.Width - e.Bounds.X, e.Bounds.Height);
-                using (var b = new SolidBrush(sel ? Theme.SidebarSel : Theme.Sidebar)) e.Graphics.FillRectangle(b, r);
-                TextRenderer.DrawText(e.Graphics, e.Node.Text, IsDir(e.Node) ? Theme.Bold : Theme.Body, r, sel ? Color.White : IsDir(e.Node) ? Theme.SidebarMuted : Theme.SidebarText,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            tree.DrawNode += DrawTreeNode;
+            tree.AfterSelect += delegate { tree.Invalidate(); };
+            tree.AfterExpand += delegate { tree.Invalidate(); };
+            tree.AfterCollapse += delegate { tree.Invalidate(); };
+            tree.MouseMove += (s, e) => SetHover(tree.GetNodeAt(e.X, e.Y));
+            tree.MouseLeave += delegate { SetHover(null); };
+            tree.MouseDown += (s, e) =>
+            {   // the chevron toggles a folder (the native buttons are off)
+                var n = tree.GetNodeAt(e.X, e.Y);
+                if (e.Button == MouseButtons.Left && n != null && IsDir(n) && n.Nodes.Count > 0 && e.X < ChevronX(n) + 10) { n.Toggle(); }
             };
             hits.DrawItem += DrawHit;
             hits.Click += delegate { var h = hits.SelectedItem as Vault.Hit; if (h != null) Open(h.Note); };
@@ -207,8 +210,8 @@ namespace Konbini.Notes
             search.BackColor = Theme.SidebarInput; search.ForeColor = Theme.SidebarText;
             newBtn.BackColor = Theme.Sidebar; newBtn.FlatAppearance.MouseOverBackColor = Theme.SidebarSel;
             boardBtn.BackColor = Theme.Sidebar; boardBtn.FlatAppearance.MouseOverBackColor = Theme.SidebarSel;
-            Theme.NativeTheme(tree, Theme.IsDark ? "DarkMode_Explorer" : "Explorer");
-            Theme.NativeTheme(hits, Theme.IsDark ? "DarkMode_Explorer" : null);
+            Theme.NativeTheme(tree, "");
+            Theme.SlimScroll(tree); Theme.SlimScroll(hits);
             hits.Invalidate();
             editor.Invalidate();
         }
@@ -330,12 +333,81 @@ namespace Konbini.Notes
                     var n = new TreeNode(Path.GetFileNameWithoutExtension(note)) { Name = "note", Tag = note };
                     coll.Add(n);
                 }
-                var cur = current == null ? null : AllNodes(tree.Nodes).FirstOrDefault(x => !IsDir(x) && Rel(x).Equals(current, StringComparison.OrdinalIgnoreCase));
-                if (cur != null) { cur.EnsureVisible(); selecting = true; try { tree.SelectedNode = cur; } finally { selecting = false; } }
             }
             finally { tree.EndUpdate(); }
+            SelectCurrent();
         }
         bool selecting;
+        TreeNode hoverNode;
+
+        /// <summary>Keeps the tree's selected row on the open note (also scrolls it into view). Public for tests.</summary>
+        public void SelectCurrent()
+        {
+            if (current != null)
+            {
+                var node = AllNodes(tree.Nodes).FirstOrDefault(x => !IsDir(x) && Rel(x).Equals(current, StringComparison.OrdinalIgnoreCase));
+                if (node != null)
+                {
+                    if (tree.SelectedNode != node) { selecting = true; try { tree.SelectedNode = node; } finally { selecting = false; } }
+                    node.EnsureVisible();
+                }
+            }
+            tree.Invalidate();
+        }
+
+        /// <summary>The note path the tree has selected (tests).</summary>
+        public string SelectedRel { get { return tree.SelectedNode == null ? null : Rel(tree.SelectedNode); } }
+        public string CurrentRel { get { return current; } }
+
+        void SetHover(TreeNode n)
+        {
+            if (n == hoverNode) return;
+            var old = hoverNode; hoverNode = n;
+            foreach (var x in new[] { old, n }) if (x != null && x.Bounds.Height > 0) tree.Invalidate(new Rectangle(0, x.Bounds.Y, tree.ClientSize.Width, tree.ItemHeight));
+        }
+
+        int ChevronX(TreeNode n) { return 12 + n.Level * tree.Indent; }
+
+        static System.Drawing.Drawing2D.GraphicsPath RoundRect(Rectangle r, int d)
+        {
+            var p = new System.Drawing.Drawing2D.GraphicsPath();
+            p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure(); return p;
+        }
+
+        void DrawTreeNode(object sender, DrawTreeNodeEventArgs e)
+        {
+            var n = e.Node;
+            if (n.Bounds.Height <= 0) return;
+            bool dir = IsDir(n), sel = n == tree.SelectedNode, hot = n == hoverNode && !sel;
+            int y = n.Bounds.Y, h = tree.ItemHeight, w = tree.ClientSize.Width;
+            var g = e.Graphics;
+            using (var b = new SolidBrush(Theme.Sidebar)) g.FillRectangle(b, 0, y, w, h);
+            if (sel || hot)
+            {
+                var oldMode = g.SmoothingMode; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                Color a = Theme.Sidebar, s2 = Theme.SidebarSel;
+                Color fill = sel ? s2 : Color.FromArgb((a.R + s2.R) / 2, (a.G + s2.G) / 2, (a.B + s2.B) / 2);
+                using (var path = RoundRect(new Rectangle(6, y + 1, Math.Max(8, w - 12), h - 2), 8)) using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+                g.SmoothingMode = oldMode;
+            }
+            int cx = ChevronX(n);
+            if (dir && n.Nodes.Count > 0)
+            {
+                var oldMode = g.SmoothingMode; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                float my = y + h / 2f; bool open = n.IsExpanded;
+                using (var pen = new Pen(Theme.SidebarMuted, 1.6f) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round, LineJoin = System.Drawing.Drawing2D.LineJoin.Round })
+                {
+                    if (open) g.DrawLines(pen, new[] { new PointF(cx - 3.5f, my - 2f), new PointF(cx, my + 2f), new PointF(cx + 3.5f, my - 2f) });
+                    else g.DrawLines(pen, new[] { new PointF(cx - 2f, my - 3.5f), new PointF(cx + 2f, my), new PointF(cx - 2f, my + 3.5f) });
+                }
+                g.SmoothingMode = oldMode;
+            }
+            var tr = new Rectangle(cx + 12, y, Math.Max(1, w - (cx + 12) - 12), h);
+            TextRenderer.DrawText(g, n.Text, dir ? Theme.Bold : Theme.Body, tr, sel ? Color.White : dir ? Theme.SidebarMuted : Theme.SidebarText,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
 
         static IEnumerable<TreeNode> AllNodes(TreeNodeCollection c)
         {
@@ -468,7 +540,7 @@ namespace Konbini.Notes
         public void Open(string rel)
         {
             if (vault == null || selecting) return;
-            if (current != null && current.Equals(rel, StringComparison.OrdinalIgnoreCase)) { Raise(); return; }
+            if (current != null && current.Equals(rel, StringComparison.OrdinalIgnoreCase)) { SelectCurrent(); Raise(); return; }
             Flush();
             string text;
             try { text = vault.Read(rel); }
@@ -479,8 +551,7 @@ namespace Konbini.Notes
             dirty = false;
             ShowEmpty();
             savedLbl.Text = Path.GetDirectoryName(rel) ?? "";
-            var node = AllNodes(tree.Nodes).FirstOrDefault(x => !IsDir(x) && Rel(x).Equals(rel, StringComparison.OrdinalIgnoreCase));
-            if (node != null && tree.SelectedNode != node) { selecting = true; try { tree.SelectedNode = node; } finally { selecting = false; } }
+            SelectCurrent();
             LoadBacklinks();
             SyncKind();
             pane.Sync(editor.SelectedHtmlData);
@@ -736,8 +807,12 @@ namespace Konbini.Notes
     /// <summary>A small themed text prompt (WinForms has none).</summary>
     public static class Prompt
     {
+        /// <summary>Test switch: answers every prompt with this function's result (null = cancel) instead of showing the dialog.</summary>
+        public static Func<string, string> AutoAnswer;
+
         public static string Ask(IWin32Window owner, string title, string label, string value)
         {
+            if (AutoAnswer != null) return AutoAnswer(value);
             using (var f = new Form { Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = Theme.Body, Padding = new Padding(14) })
             {
                 var flow = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
@@ -756,5 +831,13 @@ namespace Konbini.Notes
                 return f.ShowDialog(owner) == DialogResult.OK ? box.Text : null;
             }
         }
+    }
+
+    /// <summary>The notes tree: double-buffered so hover and selection repaints don't flicker.</summary>
+    public class NoteTree : TreeView
+    {
+        public NoteTree() { DoubleBuffered = true; }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); SendMessage(Handle, 0x112C /*TVM_SETEXTENDEDSTYLE*/, (IntPtr)0x4 /*TVS_EX_DOUBLEBUFFER*/, (IntPtr)0x4); }
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
     }
 }

@@ -98,9 +98,8 @@ namespace Konbini
             };
             nav.DrawItem += DrawNavItem;
             HookFavorites();
-            // With many tools the list scrolls; give its scrollbar the dark style in dark mode (it follows recolouring).
-            nav.BackColorChanged += delegate { Theme.NativeTheme(nav, Theme.IsDark ? "DarkMode_Explorer" : null); };
-            Theme.NativeTheme(nav, Theme.IsDark ? "DarkMode_Explorer" : null);
+            // With many tools the list scrolls: the slim themed scrollbar replaces the native one.
+            Theme.SlimScroll(nav);
             nav.SelectedIndexChanged += delegate
             {
                 if (reverting) return;

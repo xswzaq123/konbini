@@ -441,6 +441,37 @@ try {
 
   $vault.Dispose()
 
+  # ---------- slim themed scrollbar ----------
+  $ST = $asm.GetType('Konbini.SlimScrolling'); $ThemeT = $asm.GetType('Konbini.Theme')
+  $tf = New-Object Windows.Forms.Form; $tf.Size = '500,400'; $tf.StartPosition = 'Manual'; $tf.Location = '60,60'
+  $pnl = New-Object Windows.Forms.Panel; $pnl.Dock = 'Fill'; $pnl.AutoScroll = $true
+  $tall = New-Object Windows.Forms.Panel; $tall.Size = '300,1200'; $pnl.Controls.Add($tall); $tf.Controls.Add($pnl); $tf.Show(); Pump 100
+  $ThemeT.GetMethod('Apply', [type[]]@([Windows.Forms.Control])).Invoke($null, [object[]]@($tf.psobject.BaseObject)) | Out-Null
+  $ST::Flush(); Pump 300
+  $bar = $ST::BarFor($pnl); $hostPnl = $ST::HostFor($pnl); $vsw = [Windows.Forms.SystemInformation]::VerticalScrollBarWidth
+  Check "slim bar replaces the native one on a page panel" ($bar -ne $null -and $pnl.Parent -eq $hostPnl -and $bar.Visible -and $bar.CanScroll)
+  Check "slim bar covers the native bar exactly (layout unchanged, nothing clipped)" ($bar.Width -eq $vsw -and ($bar.Left + $bar.Width) -eq $hostPnl.ClientSize.Width -and $bar.Height -eq $hostPnl.ClientSize.Height -and $hostPnl.Controls.GetChildIndex($bar) -eq 0 -and $pnl.ClientSize.Width -eq $pnl.Width - $vsw)
+  Check "no horizontal scrollbar" (-not $pnl.HorizontalScroll.Visible)
+  $bar.ScrollTo(300); Pump 100
+  Check "setting the slim bar's value scrolls the panel" (-$pnl.AutoScrollPosition.Y -eq 300 -and $bar.Value -eq 300)
+  $omd = $bar.GetType().GetMethod('OnMouseDown', $NI); $omm = $bar.GetType().GetMethod('OnMouseMove', $NI); $omu = $bar.GetType().GetMethod('OnMouseUp', $NI)
+  $th = $bar.Thumb; $x0 = $th.X + 2; $y0 = $th.Y + 6
+  function Fire2($m, $y) { $e = New-Object Windows.Forms.MouseEventArgs ([Windows.Forms.MouseButtons]::Left), 1, $x0, $y, 0; $m.Invoke($bar, [object[]]@($e.psobject.BaseObject)) | Out-Null }
+  Fire2 $omd $y0; Fire2 $omm ($y0 + 40); Fire2 $omu ($y0 + 40); Pump 100
+  Check "dragging the thumb scrolls the panel" (-$pnl.AutoScrollPosition.Y -gt 300)
+  $before = -$pnl.AutoScrollPosition.Y; $th = $bar.Thumb; $x0 = $th.X + 2
+  Fire2 $omd ($bar.Height - 3); Fire2 $omu ($bar.Height - 3); Pump 100
+  Check "clicking the track pages down" (-$pnl.AutoScrollPosition.Y -gt $before)
+  $tall.Height = 100; Pump 300
+  Check "slim bar hides when nothing scrolls" (-not $bar.Visible)
+  $tall.Height = 1200; Pump 300
+  Check "slim bar returns when content overflows again" ($bar.Visible -and $bar.CanScroll)
+  $tb = New-Object Windows.Forms.TextBox; $tb.Multiline = $true; $tb.ScrollBars = 'Vertical'; $tb.Dock = 'Fill'; $tb.Text = (1..200 | ForEach-Object { "line $_" }) -join "`r`n"
+  $tf.Controls.Clear(); $tf.Controls.Add($tb); $ThemeT.GetMethod('Apply', [type[]]@([Windows.Forms.Control])).Invoke($null, [object[]]@($tf.psobject.BaseObject)) | Out-Null; $ST::Flush(); Pump 300
+  $tbar = $ST::BarFor($tb); $tbar.ScrollTo(50); Pump 100
+  Check "slim bar scrolls a multi-line text box" ($tbar -ne $null -and $tbar.Visible -and $tb.GetFirstCharIndexFromLine(50) -ge 0 -and $tbar.Value -eq 50)
+  $tf.Close(); Pump 100
+
   # ---------- workspace on/off in the shell ----------
   $fp = $SettingsT.GetField('FilePath').GetValue($null); $bak = "$fp.notestest"; if (Test-Path $fp) { Copy-Item $fp $bak -Force }
   try {
@@ -453,6 +484,19 @@ try {
     $ws = $form.GetType().GetField('notes', $NI).GetValue($form)
     Check "Notes page shown" ($ws -ne $null -and $ws.View.Parent -ne $null)
     $ws.Open('Alpha 2.md'); Pump 100
+    Check "tree selection follows the open note" ($ws.SelectedRel -eq 'Alpha 2.md' -and $ws.CurrentRel -eq 'Alpha 2.md')
+    $PromptT = $asm.GetType('Konbini.Notes.Prompt')
+    $PromptT.GetField('AutoAnswer').SetValue($null, [Func[string, string]]{ param($v0) 'Plan board' })
+    $ws.GetType().GetMethod('NewBoard', $NI).Invoke($ws, @('')) | Out-Null; Pump 200
+    Check "after New board the tree selects the new, renamed board" ($ws.CurrentRel -eq 'Plan board.md' -and $ws.SelectedRel -eq $ws.CurrentRel)
+    $wtree = $ws.GetType().GetField('tree', $NI).GetValue($ws)
+    $PromptT.GetField('AutoAnswer').SetValue($null, [Func[string, string]]{ param($v0) 'Roadmap' })
+    $ws.GetType().GetMethod('RenameNode', $NI).Invoke($ws, @($wtree.SelectedNode)) | Out-Null; Pump 200
+    Check "after rename the tree still selects the open note" ($ws.CurrentRel -eq 'Roadmap.md' -and $ws.SelectedRel -eq 'Roadmap.md' -and $wtree.SelectedNode.Text -eq 'Roadmap')
+    $ws.Open('Alpha 2.md'); Pump 100
+    Check "reopening another note moves the selection" ($ws.SelectedRel -eq 'Alpha 2.md')
+    $PromptT.GetField('AutoAnswer').SetValue($null, $null)
+    Check "tree is owner-drawn with no native selection" ($wtree.DrawMode -eq 'OwnerDrawAll' -and -not $wtree.ShowPlusMinus)
     $ed = $ws.GetType().GetField('editor', $NI).GetValue($ws); $ed.InsertText('Hello'); $ws.Flush()
     Check "autosave writes the note" ((Get-Content "$root\Alpha 2.md" -Raw) -eq "Hello`n")
     $ed.ToggleBold(); $ed.ToggleItalic()
@@ -533,6 +577,46 @@ if ($shots -ne '') {
       $f.Close(); Pump 100
     }
   } finally { $SettingsT.GetField('ThemeMode').SetValue($null, $oldMode); $asm.GetType('Konbini.Theme').GetMethod('Refresh').Invoke($null, $null); if (Test-Path $bak2) { Move-Item $bak2 $fp2 -Force } }
+}
+
+
+# ---------- screenshots: slim scrollbars and the tree (dark and light) ----------
+if ($shots -ne '') {
+  function Shot($form, $name) {
+    $asm.GetType("Konbini.SlimScrolling").GetMethod("Flush", [type[]]@()).Invoke($null, $null); Pump 200; $form.Activate(); Pump 300
+    $bmp = New-Object Drawing.Bitmap $form.Width, $form.Height
+    $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($form.Location, [Drawing.Point]::Empty, $form.Size); $g.Dispose()
+    $bmp.Save((Join-Path $shots $name), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+  }
+  $fp3 = $SettingsT.GetField('FilePath').GetValue($null); $bak3 = "$fp3.notestest3"; if (Test-Path $fp3) { Copy-Item $fp3 $bak3 -Force }
+  $oldMode3 = $SettingsT.GetField('ThemeMode').GetValue($null)
+  $root3 = Join-Path $env:TEMP ("konbini-notes-shots-" + [guid]::NewGuid().ToString('N').Substring(0, 8)); New-Item -ItemType Directory $root3 | Out-Null
+  try {
+    $long = "# A long note`n`n" + ((1..70 | ForEach-Object { "Paragraph $_ of a long note, long enough to wrap a little when the editor is narrow, so the page needs its scrollbar." }) -join "`n`n") + "`n"
+    [IO.File]::WriteAllText("$root3\Long note.md", $long, $utf8)
+    [IO.File]::WriteAllText("$root3\Board.md", "``````konbini-kanban`n## To do`n- [ ] Write it #blue`n## Doing`n- [ ] Ship it`n## Done`n- [x] Plan it`n```````n", $utf8)
+    New-Item -ItemType Directory "$root3\Projects" | Out-Null
+    foreach ($n in 'Alpha', 'Beta', 'Gamma') { [IO.File]::WriteAllText("$root3\Projects\$n.md", "# $n`n", $utf8) }
+    foreach ($mode in 'Dark', 'Light') {
+      $SettingsT.GetField('ThemeMode').SetValue($null, $mode); $asm.GetType('Konbini.Theme').GetMethod('Refresh').Invoke($null, $null)
+      $SettingsT.GetField('NotesVault').SetValue($null, $root3); $SettingsT.GetField('LastWorkspace').SetValue($null, 'tools')
+      $SettingsT.GetMethod('SetEnabled', [type[]]@([string], [bool])).Invoke($null, @('Notes workspace', $true))
+      $form = [Activator]::CreateInstance($asm.GetType('Konbini.MainForm')); $form.StartPosition = 'Manual'; $form.Location = '30,30'; $form.Show(); $form.Size = '1100,640'; Pump 600
+      $form.GetType().GetMethod('SwitchWorkspace', $NI).Invoke($form, @($true)) | Out-Null; Pump 400
+      $ws = $form.GetType().GetField('notes', $NI).GetValue($form)
+      $ws.Open('Long note.md'); Pump 600; Shot $form "notes-long-$($mode.ToLower()).png"
+      $ws.Open('Board.md'); Pump 600; Shot $form "notes-tree-board-$($mode.ToLower()).png"
+      $form.Size = '700,520'; Pump 500; Shot $form "notes-tree-board-small-$($mode.ToLower()).png"
+      $form.GetType().GetMethod('SwitchWorkspace', $NI).Invoke($form, @($false)) | Out-Null; Pump 300
+      $form.GetType().GetMethod('ShowSettings', $NI).Invoke($form, $null) | Out-Null; $form.Size = '1000,420'; Pump 700; Shot $form "tool-page-long-$($mode.ToLower()).png"
+      $form.Size = '640,420'; Pump 500; Shot $form "tool-page-long-narrow-$($mode.ToLower()).png"
+      $form.Close(); Pump 200
+    }
+  } finally {
+    $SettingsT.GetField('ThemeMode').SetValue($null, $oldMode3); $asm.GetType('Konbini.Theme').GetMethod('Refresh').Invoke($null, $null)
+    if (Test-Path $bak3) { Move-Item $bak3 $fp3 -Force }
+    Remove-Item $root3 -Recurse -Force -ErrorAction SilentlyContinue
+  }
 }
 
 if ($fail) { Write-Host "$fail failed" -ForegroundColor Red; exit 1 } else { Write-Host "All notes tests passed" }

@@ -199,12 +199,6 @@ namespace Konbini
             scroller.Controls.Add(preview); scroller.Controls.Add(warning);
             prevCard.Controls.Add(scroller);
             root.Controls.Add(prevCard, 1, 0);
-            foreach (var sc in new ScrollableControl[] { left, scroller })
-            {
-                var s = sc;
-                EventHandler th = delegate { if (s.IsHandleCreated) Theme.NativeTheme(s, Theme.IsDark ? "DarkMode_Explorer" : null); };
-                s.HandleCreated += th; s.BackColorChanged += th; s.SizeChanged += th; // again once a scrollbar can appear
-            }
 
             // ---- events ----
             openBtn.Click += delegate { OpenDialog(); };

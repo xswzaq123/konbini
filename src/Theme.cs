@@ -270,9 +270,10 @@ namespace Konbini
                 if (c is SlimProgress) c.Invalidate();
             }
             var sc = c as ScrollableControl;
-            if (sc != null && sc.AutoScroll) ScrollbarTheme(sc);
+            if (sc != null && sc.AutoScroll && !SlimScrolling.Attach(c)) ScrollbarTheme(sc);
             var tb = c as TextBoxBase;
-            if (tb != null && tb.Multiline) ScrollbarTheme(tb);
+            if (tb != null && tb.Multiline && !SlimScrolling.Attach(c)) ScrollbarTheme(tb);
+            if (c is ListView || c is ListBox || c is TreeView) SlimScrolling.Attach(c);
             foreach (Control child in c.Controls) Apply(child, c is ListView ? c.BackColor : childBg);
         }
 
@@ -305,6 +306,10 @@ namespace Konbini
             }
             if (c.IsHandleCreated) try { SetWindowTheme(c.Handle, IsDark ? "DarkMode_Explorer" : null, null); } catch { }
         }
+
+        /// <summary>Gives a Dock=Fill scrollable control (panel, list, tree, multi-line text box) the slim themed scrollbar in place of
+        /// the native one. Safe to call repeatedly; the swap happens when the app is idle (SlimScrolling.Flush() does it now).</summary>
+        public static bool SlimScroll(Control c) { return SlimScrolling.Attach(c, true); }
 
         internal static void NativeTheme(Control c, string name)
         {

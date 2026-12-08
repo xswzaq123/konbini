@@ -298,16 +298,14 @@ namespace Konbini
             recentCard.Controls.Add(recent);
             left.Controls.Add(recentCard, 0, 2);
             // The image card takes the space left over, but never less than this: below it the column scrolls instead.
-            EventHandler leftTheme = delegate { if (left.IsHandleCreated) Theme.NativeTheme(left, Theme.IsDark ? "DarkMode_Explorer" : null); };
             const int MinImage = 220;
             EventHandler fitLeft = delegate
             {
                 int other = colourCard.Height + colourCard.Margin.Vertical + recentCard.Height + recentCard.Margin.Vertical;
                 bool tight = left.ClientSize.Height - other < MinImage;
                 var want = tight ? new RowStyle(SizeType.Absolute, MinImage) : new RowStyle(SizeType.Percent, 100);
-                if (left.RowStyles[1].SizeType != want.SizeType) { left.RowStyles[1] = want; left.PerformLayout(); leftTheme(null, EventArgs.Empty); }
+                if (left.RowStyles[1].SizeType != want.SizeType) { left.RowStyles[1] = want; left.PerformLayout(); }
             };
-            left.HandleCreated += leftTheme; left.BackColorChanged += leftTheme;
             left.Resize += fitLeft; colourCard.SizeChanged += fitLeft; recentCard.SizeChanged += fitLeft;
 
             // ---- right: palettes ----
@@ -328,8 +326,6 @@ namespace Konbini
             right.Controls.Add(bar, 0, 0);
             palettes = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
             palettes.AutoScroll = false; palettes.HorizontalScroll.Maximum = 0; palettes.HorizontalScroll.Visible = false; palettes.HorizontalScroll.Enabled = false; palettes.AutoScroll = true;
-            EventHandler scrollTheme = delegate { if (palettes.IsHandleCreated) Theme.NativeTheme(palettes, Theme.IsDark ? "DarkMode_Explorer" : null); };
-            palettes.HandleCreated += scrollTheme; palettes.BackColorChanged += scrollTheme;
             right.Controls.Add(palettes, 0, 1);
 
             pickBtn.Click += delegate { PickFromScreen(); };
