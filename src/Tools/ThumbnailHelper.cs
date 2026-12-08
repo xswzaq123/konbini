@@ -211,6 +211,7 @@ namespace Konbini
                 DragEnter += (s, e) => { e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; };
                 DragDrop += (s, e) => { var f = e.Data.GetData(DataFormats.FileDrop) as string[]; if (f != null) AddFiles(f); };
             }
+            Ui.FrameBoxes(this);
             Theme.Apply(this);
             rowOrders.Add(viewMode.Parent.Controls.Cast<Control>().ToArray());
             rowOrders.Add(titleBox.Parent.Parent.Controls.Cast<Control>().ToArray());
