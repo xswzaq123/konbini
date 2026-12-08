@@ -100,12 +100,14 @@ namespace Konbini
             sync();
             swatch.Click += delegate
             {
-                using (var dlg = new ColorDialog { Color = bgColor, FullOpen = true })
-                    if (dlg.ShowDialog(swatch.FindForm()) == DialogResult.OK)
-                    {
-                        bgColor = dlg.Color; swatch.BackColor = bgColor;
-                        colorLbl.Text = "#" + bgColor.R.ToString("X2") + bgColor.G.ToString("X2") + bgColor.B.ToString("X2");
-                    }
+            {
+                var picked = Konbini.Colours.ColourDialog.Pick(swatch.FindForm(), bgColor);
+                if (picked.HasValue)
+                {
+                    bgColor = picked.Value; swatch.BackColor = bgColor;
+                    colorLbl.Text = "#" + bgColor.R.ToString("X2") + bgColor.G.ToString("X2") + bgColor.B.ToString("X2");
+                }
+            }
             };
             browse.Click += delegate
             {

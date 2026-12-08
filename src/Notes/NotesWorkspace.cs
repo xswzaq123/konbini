@@ -803,11 +803,7 @@ namespace Konbini.Notes
 
         Color? PickColour(Color? start)
         {
-            using (var d = new ColorDialog { FullOpen = true, AnyColor = true })
-            {
-                if (start.HasValue) d.Color = start.Value;
-                return d.ShowDialog(Sidebar.FindForm()) == DialogResult.OK ? (Color?)d.Color : null;
-            }
+            return Konbini.Colours.ColourDialog.Pick(Sidebar.FindForm(), start);
         }
 
         ContextMenuStrip StyleMenu()

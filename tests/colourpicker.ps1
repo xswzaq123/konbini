@@ -124,6 +124,17 @@ $picked = $TE.GetMethod('Pick').Invoke($null, [object[]]@($form.psobject.BaseObj
 Check 'eyedropper picks a colour' ($null -ne $picked -and $null -eq $script:tickError) "$(if ($picked) { Hex $picked })"
 Check 'window shown again after picking' ($form.Opacity -eq 1) ''
 $form.Close(); $form.Dispose()
+# ---- themed colour dialog (replaces the Windows ColorDialog) ----
+$CD = $asm.GetType('Konbini.Colours.ColourDialog')
+$dlg = [Activator]::CreateInstance($CD, [object[]]@([Nullable[Drawing.Color]](C 10 20 30)))
+Check 'dialog starts at the given colour' ((Hex $dlg.Current) -eq '#0A141E') (Hex $dlg.Current)
+Check 'dialog accepts hex' ($dlg.SetText('#336699') -and (Hex $dlg.Current) -eq '#336699') (Hex $dlg.Current)
+Check 'dialog accepts rgb()' ($dlg.SetText('rgb(255, 0, 128)') -and (Hex $dlg.Current) -eq '#FF0080') (Hex $dlg.Current)
+Check 'dialog accepts hsl()' ($dlg.SetText('hsl(120, 100%, 50%)') -and (Hex $dlg.Current) -eq '#00FF00') (Hex $dlg.Current)
+Check 'dialog ignores junk' (-not $dlg.SetText('nope') -and (Hex $dlg.Current) -eq '#00FF00') ''
+$dlg.Dispose()
+$left = Get-ChildItem "$PSScriptRoot\..\src" -Recurse -Filter *.cs | Select-String 'new ColorDialog'
+Check 'no Windows ColorDialog left in src' (-not $left) ''
 $TV.GetField('RootOverride').SetValue($null, $null)
 Remove-Item $D -Recurse -Force
 if ($fail) { Write-Host "$fail FAILED" -ForegroundColor Red; exit 1 } else { Write-Host 'ALL PASSED' }

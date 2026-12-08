@@ -280,8 +280,8 @@ namespace Konbini
         void ChooseColour(TextBox box)
         {
             var cur = ColourUtil.Parse(box.Text);
-            using (var d = new ColorDialog { Color = cur ?? Color.White, FullOpen = true })
-                if (d.ShowDialog(FindForm()) == DialogResult.OK) box.Text = ColourUtil.Hex(d.Color);
+            var picked = ColourDialog.Pick(FindForm(), cur ?? Color.White);
+            if (picked.HasValue) box.Text = ColourUtil.Hex(picked.Value);
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)

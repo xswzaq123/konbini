@@ -59,8 +59,7 @@ namespace Konbini.Notes
             c.ShowMenu = delegate(ContextMenuStrip menu, Point at) { menu.Show(this, at); };
             c.PickColour = delegate
             {
-                using (var d = new ColorDialog { FullOpen = true, AnyColor = true })
-                    return d.ShowDialog(FindForm()) == DialogResult.OK ? (Color?)d.Color : null;
+                return Konbini.Colours.ColourDialog.Pick(FindForm(), null);
             };
             c.Tip = delegate(string t) { if (drawTip == null) drawTip = new ToolTip(); drawTip.SetToolTip(this, t); };
             canvas = c;

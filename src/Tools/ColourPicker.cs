@@ -231,7 +231,7 @@ namespace Konbini
 
         /// <summary>Test switch: where the recent colours are kept.</summary>
         public static string RootOverride;
-        static string RecentFile
+        internal static string RecentFile
         {
             get
             {
