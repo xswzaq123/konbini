@@ -732,9 +732,24 @@ namespace Konbini
             stack.Controls.Add(ToolsCard());
             stack.Controls.Add(Components());
 
-            var path = Theme.MutedLabel("Konbini " + AppInfo.Version + (AppInfo.Portable ? " (portable — data is kept next to Konbini.exe)" : "") + "\nSettings file: " + Settings.FilePath);
-            path.Margin = new Padding(3, 12, 3, 3);
-            stack.Controls.Add(path);
+            var path = Theme.MutedLabel("Konbini " + AppInfo.Version + (AppInfo.Portable ? " (portable — data is kept next to Konbini.exe)" : ""));
+            path.Margin = new Padding(0, 6, 14, 0);
+            var about = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(3, 12, 3, 3) };
+            var openSettings = Theme.SecondaryButton("Open settings folder"); openSettings.Name = "openSettingsFolder";
+            openSettings.Click += delegate { OpenFolder(System.IO.Path.GetDirectoryName(Settings.FilePath)); };
+            about.Controls.Add(path); about.Controls.Add(openSettings);
+            stack.Controls.Add(about);
+        }
+
+        // Opens a folder in Explorer (created first if it's missing). Folder paths are never shown as text.
+        internal static void OpenFolder(string dir)
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(dir);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + dir + "\"") { UseShellExecute = true });
+            }
+            catch (Exception ex) { MessageBox.Show("Couldn't open the folder: " + ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 
         // Text size: fonts are built at start-up from the saved value, so a change shows after a restart.
@@ -899,9 +914,12 @@ namespace Konbini
                     refresh();
                 };
             }
-            var note = Theme.MutedLabel("Large components download securely from their official releases the first time a tool needs them, and are checked against a fixed fingerprint before use. Stored in " + Konbini.Deps.DepManager.Root);
+            var note = Theme.MutedLabel("Large components download securely from their official releases the first time a tool needs them, and are checked against a fixed fingerprint before use.");
             note.MaximumSize = new Size(560, 0); note.Margin = new Padding(0, 10, 0, 2);
-            grid.Controls.Add(note, 0, r); grid.SetColumnSpan(note, 3);
+            grid.Controls.Add(note, 0, r); grid.SetColumnSpan(note, 3); r++;
+            var openComp = Theme.SecondaryButton("Open components folder"); openComp.Name = "openComponentsFolder"; openComp.Margin = new Padding(0, 4, 0, 2);
+            openComp.Click += delegate { OpenFolder(Konbini.Deps.DepManager.Root); };
+            grid.Controls.Add(openComp, 0, r); grid.SetColumnSpan(openComp, 3);
             box.Controls.Add(grid);
             // Status is checked (hashing large files) off the UI thread whenever the page is shown or a component changes.
             Action refreshAll = () => System.Threading.ThreadPool.QueueUserWorkItem(_ =>

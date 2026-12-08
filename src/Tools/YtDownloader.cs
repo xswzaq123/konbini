@@ -126,7 +126,7 @@ namespace Konbini
             };
         }
 
-        void ShowFolder() { folderLabel.Text = folder; }
+        void ShowFolder() { folderLabel.Text = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar)); }
 
         /// <summary>Asks for yt-dlp (and ffmpeg for downloads) the first time. False if the user said no.</summary>
         bool Ensure(bool needFfmpeg)
@@ -190,7 +190,7 @@ namespace Konbini
             var q = (YtQuality)quality.SelectedItem;
             if (!Ensure(true)) { status.Text = "yt-dlp and the video engine (ffmpeg) are needed to download."; return; }
             try { Directory.CreateDirectory(folder); }
-            catch (Exception ex) { status.Text = "Can't save to " + folder + ": " + ex.Message; return; }
+            catch (Exception ex) { status.Text = "Can't save to the chosen folder: " + ex.Message; return; }
             string id = info.Id, dest = folder;
             int my = ++job;
             cancel = false;
@@ -240,7 +240,7 @@ namespace Konbini
             if (id == null && info != null && link.Text.Trim().Length == 0) id = info.Id;
             if (id == null) { status.Text = "That doesn't look like a YouTube video link."; return; }
             try { Directory.CreateDirectory(folder); }
-            catch (Exception ex) { status.Text = "Can't save to " + folder + ": " + ex.Message; return; }
+            catch (Exception ex) { status.Text = "Can't save to the chosen folder: " + ex.Message; return; }
             string dest = folder, known = info != null && info.Id == id ? info.Title : null;
             int my = ++job;
             SetBusy(true, false);

@@ -70,7 +70,7 @@ namespace Konbini.Video
                 var root = Path.GetPathRoot(Path.GetFullPath(dst));
                 if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\")) return;
                 if (new DriveInfo(root).AvailableFreeSpace < 1L << 30)
-                    throw new InvalidOperationException("There isn't enough free disk space. Free up at least 1 GB on " + root + " and try again.");
+                    throw new InvalidOperationException("There isn't enough free disk space. Free up at least 1 GB on the drive you're saving to and try again.");
             }
             catch (InvalidOperationException) { throw; }
             catch (Exception) { } // unknown drive type: let ffmpeg report a full disk if it happens

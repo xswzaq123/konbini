@@ -263,7 +263,7 @@ namespace Konbini.Icons
         /// <summary>Writes the chosen sets into a new folder (never an existing one). Returns the files written.</summary>
         public static List<string> WriteAll(Bitmap master, string folder, bool ico, bool favicons, bool pngs, string siteName, Color themeColour, Func<bool> cancelled)
         {
-            if (Directory.Exists(folder) || File.Exists(folder)) throw new IOException("The folder already exists: " + folder);
+            if (Directory.Exists(folder) || File.Exists(folder)) throw new IOException("A folder with that name already exists.");
             Directory.CreateDirectory(folder);
             var files = new List<string>();
             Action<string, byte[]> write = (name, data) =>

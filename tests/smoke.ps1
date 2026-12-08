@@ -234,6 +234,10 @@ try {
     $sType.GetField('TextScale').SetValue($null, 100); $sType.GetField('TextScaleNext').SetValue($null, 100); $sType.GetMethod('SaveQuietly').Invoke($null, @())
     Check 'theme fonts derive from the size' ([math]::Abs($tType.GetField('Body').GetValue($null).SizeInPoints - $pt.Invoke($null, @([single]9.5))) -lt 0.01)
     Check 'text size combo and restart row exist' ((Find-Ctl $form { param($x) $x.Name -eq 'textScale' }) -ne $null)
+    # No folder paths as text: buttons open them instead
+    Check 'open settings/components folder buttons' ((Find-Ctl $form { param($x) $x.Name -eq 'openSettingsFolder' }) -ne $null -and (Find-Ctl $form { param($x) $x.Name -eq 'openComponentsFolder' }) -ne $null)
+    $dataDir = Split-Path $sFile
+    Check 'settings page prints no folder path' ((Find-Ctl $form { param($x) $x -is [Windows.Forms.Label] -and $x.Text -like "*$dataDir*" }) -eq $null)
     # Favourites: own group at the top in the user's order, moved out of their category, saved and reloaded
     $favs = $sType.GetField('FavoriteTools').GetValue($null)
     $setFav = $form.GetType().GetMethod('SetFavorite', [Reflection.BindingFlags]'NonPublic,Instance')

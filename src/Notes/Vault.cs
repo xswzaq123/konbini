@@ -25,7 +25,7 @@ namespace Konbini.Notes
 
         public Vault(string root)
         {
-            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) throw new DirectoryNotFoundException("The notes folder doesn't exist: " + root);
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) throw new DirectoryNotFoundException("The notes folder doesn't exist. It may have been moved or deleted.");
             Root = Path.GetFullPath(root).TrimEnd('\\');
         }
 
