@@ -135,7 +135,15 @@ namespace Konbini.Notes
 
         int Avail() { return flow.ClientSize.Width - flow.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - Theme.Px(4); }
 
-        sealed class GalleryTile : Panel { public BlockData Data; }
+        sealed class GalleryTile : Panel
+        {
+            public BlockData Data; public Action Activate;
+            public GalleryTile() { SetStyle(ControlStyles.Selectable, true); TabStop = true; }
+            protected override bool IsInputKey(Keys k) { return k == Keys.Enter || k == Keys.Space || base.IsInputKey(k); }
+            protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if ((e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) && Activate != null) { e.Handled = true; Activate(); } }
+            protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+            protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+        }
 
         void Rebuild()
         {
@@ -176,7 +184,7 @@ namespace Konbini.Notes
             {
                 var g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                bool hot = tile.ClientRectangle.Contains(tile.PointToClient(Cursor.Position));
+                bool hot = tile.Focused || tile.ClientRectangle.Contains(tile.PointToClient(Cursor.Position));
                 using (var path = Theme.RoundRect(new RectangleF(0.5f, 0.5f, tile.Width - 1, tile.Height - 1), 8))
                 {
                     using (var br = new SolidBrush(env.Page)) g.FillPath(br, path);
@@ -187,6 +195,7 @@ namespace Konbini.Notes
                 TextRenderer.DrawText(g, name, Theme.Bold, new Rectangle(pad + 2, ty, tile.Width - pad * 2 - 4, Theme.Px(18)), env.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
                 TextRenderer.DrawText(g, desc, Theme.Body, new Rectangle(pad + 2, ty + Theme.Px(17), tile.Width - pad * 2 - 4, Theme.Px(18)), Color.FromArgb(150, env.Text), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
             };
+            tile.Activate = delegate { Raise(d); };
             tile.MouseEnter += delegate { tile.Invalidate(); };
             tile.MouseLeave += delegate { tile.Invalidate(); };
             tile.MouseUp += delegate(object s, MouseEventArgs e)
