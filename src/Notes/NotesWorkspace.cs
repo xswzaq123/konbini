@@ -24,12 +24,12 @@ namespace Konbini.Notes
         readonly Panel searchWrap;
         readonly NoteTree tree;
         readonly ListBox hits;
-        readonly Button newBtn;
+        readonly RoundButton newBtn;
         readonly DocView editor;
         readonly Label titleLbl, emptyLbl, savedLbl;
         readonly FlowLayoutPanel toolbar, backlinks;
         readonly FlatCombo kindBox;
-        readonly Button boardBtn;
+        readonly RoundButton boardBtn;
         readonly BlockPane pane;
         readonly InspectorPanel inspector;
         readonly InspectorSplitter splitter;
@@ -79,10 +79,10 @@ namespace Konbini.Notes
             search.Controls.Add(cue);
             search.TextChanged += delegate { cue.Visible = search.TextLength == 0; };
             search.SizeChanged += delegate { cue.Top = Math.Max(0, (search.ClientSize.Height - cue.Height) / 2); };
-            newBtn = new Button { Text = "+  New note", Dock = DockStyle.Top, Height = Theme.Px(32), FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand };
+            newBtn = new RoundButton { Text = "+  New note", Kind = ButtonKind.Ghost, AutoSize = false, Dock = DockStyle.Top, Height = Theme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
             newBtn.FlatAppearance.BorderSize = 0;
             newBtn.Click += delegate { NewNote(SelectedFolder()); };
-            boardBtn = new Button { Text = "+  New board", Dock = DockStyle.Top, Height = Theme.Px(32), FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand };
+            boardBtn = new RoundButton { Text = "+  New board", Kind = ButtonKind.Ghost, AutoSize = false, Dock = DockStyle.Top, Height = Theme.ControlHeight, TextAlign = ContentAlignment.MiddleLeft };
             boardBtn.FlatAppearance.BorderSize = 0;
             boardBtn.Click += delegate { NewBoard(SelectedFolder()); };
             // Owner-drawn end to end (row, selection pill, hover, chevron, text): no native theme, so Windows paints no selection of its own.
@@ -283,8 +283,9 @@ namespace Konbini.Notes
             searchWrap.BackColor = Theme.SidebarInput;
             vaultLbl.Font = Theme.Bold;
             search.BackColor = Theme.SidebarInput; search.ForeColor = Theme.SidebarText;
-            newBtn.BackColor = Theme.Sidebar; newBtn.FlatAppearance.MouseOverBackColor = Theme.SidebarSel;
-            boardBtn.BackColor = Theme.Sidebar; boardBtn.FlatAppearance.MouseOverBackColor = Theme.SidebarSel;
+            newBtn.BackColor = Theme.Sidebar; newBtn.SurfaceText = Theme.SidebarText; newBtn.SurfaceHover = Theme.SidebarSel;
+            boardBtn.BackColor = Theme.Sidebar; boardBtn.SurfaceText = Theme.SidebarText; boardBtn.SurfaceHover = Theme.SidebarSel;
+            newBtn.Invalidate(); boardBtn.Invalidate();
             Theme.NativeTheme(tree, "");
             Theme.SlimScroll(tree); Theme.SlimScroll(hits);
             hits.Invalidate();

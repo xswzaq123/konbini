@@ -209,6 +209,8 @@ namespace Konbini
     public class RoundButton : Button
     {
         public ButtonKind Kind = ButtonKind.Auto;
+        /// <summary>For buttons on a surface with its own colours (the Notes sidebar): used by Ghost/Toolbar kinds when set.</summary>
+        public Color? SurfaceText, SurfaceHover;
         bool hover, down;
 
         public RoundButton()
@@ -266,7 +268,10 @@ namespace Konbini
                 case ButtonKind.Ghost:
                 case ButtonKind.Toolbar:
                     fill = !en ? pbg : down ? Theme.Selected : hover || on ? (on ? Theme.Selected : Theme.Hover) : pbg;
-                    fg = !en ? Theme.Muted : on ? Theme.SelectedText : Theme.Text; border = fill; break;
+                    fg = !en ? Theme.Muted : on ? Theme.SelectedText : Theme.Text; border = fill;
+                    if (SurfaceHover.HasValue && !on) fill = down || hover ? SurfaceHover.Value : pbg;
+                    if (SurfaceText.HasValue && en && !on) fg = SurfaceText.Value;
+                    border = fill; break;
                 case ButtonKind.Danger:
                     fill = !en ? Theme.Input : down ? Theme.Selected : hover ? Theme.Hover : Theme.Input;
                     fg = en ? Theme.Danger : Theme.Muted; border = en && hover ? Theme.Danger : Theme.Border; break;
@@ -292,8 +297,9 @@ namespace Konbini
                 g.DrawImage(Image, x, (Height - Image.Height) / 2, Image.Width, Image.Height);
                 area = new Rectangle(x + Image.Width + Theme.Space(1), 0, Math.Max(1, tw + 4), Height);
             }
+            bool left = TextAlign == ContentAlignment.MiddleLeft || TextAlign == ContentAlignment.TopLeft || TextAlign == ContentAlignment.BottomLeft;
             TextRenderer.DrawText(g, Text, Font, area, fg, fill,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.HidePrefix);
+                (left ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter) | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.HidePrefix);
         }
     }
 
