@@ -764,18 +764,42 @@ namespace Konbini
             foreach (var g in ToolRegistry.All().GroupBy(t => t.Category).OrderBy(g => g.Key))
             {
                 var group = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 4, 28, 8) };
-                group.Controls.Add(new Label { Text = g.Key, AutoSize = true, Font = Theme.Bold, Margin = new Padding(0, 0, 0, 2) });
+                var head = new CheckBox { Text = g.Key, AutoSize = true, Font = Theme.Bold, Margin = new Padding(0, 0, 0, 2), Name = "group:" + g.Key };
+                group.Controls.Add(head);
+                var members = new List<CheckBox>();
+                bool syncing = false;
+                Action syncHead = delegate
+                {
+                    int on = members.Count(m => m.Checked);
+                    syncing = true;
+                    head.CheckState = on == 0 ? CheckState.Unchecked : on == members.Count ? CheckState.Checked : CheckState.Indeterminate;
+                    syncing = false;
+                };
                 foreach (var t in g.OrderBy(t => t.Name))
                 {
                     string name = t.Name;
                     var cb = new CheckBox { Text = name, AutoSize = true, Checked = Settings.IsEnabled(name), Margin = new Padding(0, 1, 0, 1), Name = "tool:" + name };
                     cb.CheckedChanged += delegate
                     {
+                        if (syncing) return;
                         Settings.SetEnabled(name, cb.Checked);
                         Settings.Save();
+                        syncHead();
                     };
+                    members.Add(cb);
                     group.Controls.Add(cb);
                 }
+                syncHead();
+                // Clicking the heading turns the whole group on (or off, when everything is already on), then saves once.
+                head.Click += delegate
+                {
+                    bool turnOn = members.Any(m => !m.Checked);
+                    syncing = true;
+                    foreach (var m in members) { m.Checked = turnOn; Settings.SetEnabled(m.Name.Substring(5), turnOn); }
+                    syncing = false;
+                    Settings.Save();
+                    syncHead();
+                };
                 grid.Controls.Add(group, col, row);
                 if (++col == 2) { col = 0; row++; }
             }

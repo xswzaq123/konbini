@@ -210,6 +210,20 @@ try {
     Check 'disabled tools reload' ($sType.GetField('DisabledTools').GetValue($null).Contains('Colour Picker'))
     (Find-Ctl $form { param($x) $x -is [Windows.Forms.CheckBox] -and $x.Name -eq 'tool:Colour Picker' }).Checked = $true; Pump 300
     Check 're-enabled tool back in sidebar' ((& $navNames) -contains 'Colour Picker')
+    # Whole-group switch: heading check box turns every tool of the category off/on with one save; mixed shows Indeterminate
+    $cpBox = Find-Ctl $form { param($x) $x -is [Windows.Forms.CheckBox] -and $x.Name -eq 'tool:Colour Picker' }
+    $grpFlow = $cpBox.Parent; $head = $grpFlow.Controls[0]
+    $members = @($grpFlow.Controls | Where-Object { $_.Name -like 'tool:*' })
+    Check 'group heading is a check box' ($head -is [Windows.Forms.CheckBox] -and $head.Name -like 'group:*' -and $head.CheckState -eq 'Checked')
+    [Windows.Forms.CheckBox].GetMethod("OnClick", [Reflection.BindingFlags]"NonPublic,Instance").Invoke($head, @([EventArgs]::Empty)); Pump 300
+    Check 'group off turns every member off' (@($members | Where-Object { $_.Checked }).Count -eq 0 -and $head.CheckState -eq 'Unchecked')
+    $dis = $sType.GetField('DisabledTools').GetValue($null)
+    Check 'group off disables every tool' (@($members | Where-Object { -not $dis.Contains($_.Name.Substring(5)) }).Count -eq 0)
+    $members[0].Checked = $true; Pump 200
+    Check 'mixed group shows indeterminate' ($head.CheckState -eq 'Indeterminate')
+    [Windows.Forms.CheckBox].GetMethod("OnClick", [Reflection.BindingFlags]"NonPublic,Instance").Invoke($head, @([EventArgs]::Empty)); Pump 300
+    Check 'group on turns every member on' (@($members | Where-Object { -not $_.Checked }).Count -eq 0 -and $head.CheckState -eq 'Checked')
+    Check 'group on saved' (-not ((Get-Content $sFile) -match '^disabledTools=.*Colour Picker'))
     # Favourites: own group at the top in the user's order, moved out of their category, saved and reloaded
     $favs = $sType.GetField('FavoriteTools').GetValue($null)
     $setFav = $form.GetType().GetMethod('SetFavorite', [Reflection.BindingFlags]'NonPublic,Instance')
