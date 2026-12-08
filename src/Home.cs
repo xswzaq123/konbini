@@ -508,7 +508,7 @@ namespace Konbini
             var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
             var r = new RectangleF(1, 1, Width - 3, Height - 3);
-            using (var path = Theme.RoundRect(r, 14))
+            using (var path = Theme.RoundRect(r, Theme.RadiusCard + Theme.Px(4)))
             {
                 using (var b = new SolidBrush(hot ? Color.FromArgb(40, Theme.Accent) : Theme.Card)) g.FillPath(b, path);
                 using (var p = new Pen(hot ? Theme.Accent : Theme.Border, hot ? 2.5f : 1.5f) { DashStyle = DashStyle.Dash }) g.DrawPath(p, path);
