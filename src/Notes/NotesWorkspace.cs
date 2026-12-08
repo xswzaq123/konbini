@@ -595,6 +595,9 @@ namespace Konbini.Notes
             return m;
         }
 
+        public void CmdNewNote() { NewNote(SelectedFolder()); }
+        public void CmdNewBoard() { NewBoard(SelectedFolder()); }
+
         void NewNote(string folder)
         {
             if (vault == null) { ChooseVault(null); if (vault == null) return; }

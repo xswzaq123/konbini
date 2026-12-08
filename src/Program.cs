@@ -152,8 +152,33 @@ namespace Konbini
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (keyData == (Keys.Control | Keys.K)) { ShowPalette(); return true; }
             if (inNotes && notes != null && content.Controls.Count > 0 && content.Controls[0] == notes.View && notes.HandleKey(keyData)) return true;
             return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        /// <summary>Ctrl+K: tools, Settings and actions in one searchable list.</summary>
+        private void ShowPalette()
+        {
+            var items = new List<PaletteItem>();
+            Action<ITool> add = t => items.Add(new PaletteItem("Tool", t.Name, t.Category, () => { if (inNotes) SwitchWorkspace(false); ShowTool(t); }));
+            add(home);
+            foreach (var t in tools.Where(Settings.IsEnabled)) add(t);
+            items.Add(new PaletteItem("Action", "Open Settings", "Action", () => { if (inNotes) SwitchWorkspace(false); ShowSettings(); }));
+            items.Add(new PaletteItem("Action", "Toggle dark / light theme", "Action", () => { Settings.ThemeMode = Theme.IsDark ? Settings.ThemeLight : Settings.ThemeDark; Settings.Save(); }));
+            items.Add(new PaletteItem("Action", "Open settings folder", "Action", () => { try { Shell.OpenFolder(System.IO.Path.GetDirectoryName(Settings.FilePath)); } catch (Exception ex) { Theme.Message(this, "Couldn't open the folder: " + ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); } }));
+            if (Settings.IsEnabled(Settings.NotesName))
+            {
+                items.Add(new PaletteItem("Action", inNotes ? "Switch to Tools" : "Switch to Notes", "Workspace", () => SwitchWorkspace(!inNotes)));
+                items.Add(new PaletteItem("Action", "New note", "Notes", () => { if (!inNotes) SwitchWorkspace(true); if (notes != null) notes.CmdNewNote(); }));
+                items.Add(new PaletteItem("Action", "New board", "Notes", () => { if (!inNotes) SwitchWorkspace(true); if (notes != null) notes.CmdNewBoard(); }));
+            }
+            using (var p = new CommandPalette(items))
+            {
+                Theme.Apply(p);
+                p.Location = new Point(Left + (Width - p.Width) / 2, Top + Theme.Px(110));
+                if (p.ShowDialog(this) == DialogResult.OK && p.Chosen != null) { var run = p.Chosen.Run; BeginInvoke((Action)(() => run())); }
+            }
         }
 
         private void UpdateTitle()
