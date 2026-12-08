@@ -149,11 +149,11 @@ namespace Konbini.Notes
                 else if (e.Button == MouseButtons.Right && mineName != null)
                 {
                     var m = Theme.Menu();
-                    m.Items.Add("Delete \"" + mineName + "\"", null, delegate
+                    Theme.MarkDanger(m.Items.Add("Delete \"" + mineName + "\"", null, delegate
                     {
                         var h = DeleteMine; if (h != null) h(mineName);
                         flow.Controls.Remove(tile); tile.Dispose();
-                    });
+                    }));
                     m.Show(tile, e.Location);
                 }
             };

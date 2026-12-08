@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -383,7 +383,7 @@ namespace Konbini.Notes
                         }
                     case "front": Label(g, "Front", Theme.Small, r, ink); break;
                     case "back": Label(g, "Back", Theme.Small, r, ink); break;
-                    case "delete": Label(g, "Delete", Theme.Small, r, SelectedItem != null ? Color.FromArgb(220, 38, 38) : ink); break;
+                    case "delete": Label(g, "Delete", Theme.Small, r, SelectedItem != null ? Theme.Danger : ink); break;
                 }
             }
         }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -127,6 +127,17 @@ namespace Konbini
             return m;
         }
 
+        /// <summary>Red for destructive actions, readable on both themes.</summary>
+        public static Color Danger { get { return IsDark ? Color.FromArgb(239, 68, 68) : Color.FromArgb(220, 38, 38); } }
+        public const string DangerTag = "danger";
+        /// <summary>Marks a menu item or button as destructive: its text stays red (menus keep it red on hover too).</summary>
+        public static T MarkDanger<T>(T item) where T : class
+        {
+            var mi = item as ToolStripItem; if (mi != null) mi.Tag = DangerTag;
+            var b = item as Button; if (b != null) { b.Tag = DangerTag; b.ForeColor = Danger; }
+            return item;
+        }
+
         private class MenuRenderer : ToolStripRenderer
         {
             protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
@@ -139,7 +150,7 @@ namespace Konbini
                 using (var b = new SolidBrush(Hover)) e.Graphics.FillRectangle(b, 2, 0, e.Item.Width - 4, e.Item.Height);
             }
             protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
-            { e.TextColor = e.Item.Enabled ? Text : Muted; base.OnRenderItemText(e); }
+            { e.TextColor = !e.Item.Enabled ? Muted : (e.Item.Tag as string) == DangerTag ? Danger : Text; base.OnRenderItemText(e); }
             // the default tick is a dark glyph that vanishes on a dark menu: draw an accent tick instead
             protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
             {
@@ -180,6 +191,11 @@ namespace Konbini
                 if (tag == Primary)
                 {
                     b.BackColor = Accent; b.ForeColor = Color.White;
+                }
+                else if (tag == DangerTag)
+                {
+                    b.BackColor = Input; b.ForeColor = b.Enabled ? Danger : Muted; b.FlatAppearance.BorderColor = Border;
+                    b.FlatAppearance.MouseOverBackColor = Hover; b.FlatAppearance.MouseDownBackColor = Selected;
                 }
                 else
                 {

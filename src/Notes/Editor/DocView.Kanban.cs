@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -440,7 +440,7 @@ namespace Konbini.Notes
             menu.Items.Add("Rename", null, delegate { KanbanBeginRename(bi, ci); });
             menu.Items.Add("Add card", null, delegate { KanbanBeginAddCard(bi, ci); });
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Delete column", null, delegate { KanbanDeleteColumn(bi, ci); });
+            Theme.MarkDanger(menu.Items.Add("Delete column", null, delegate { KanbanDeleteColumn(bi, ci); }));
             menu.Show(this, new Point(o.X + mn.X, o.Y + mn.Bottom + 2));
         }
 

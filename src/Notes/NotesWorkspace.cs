@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -326,7 +326,7 @@ namespace Konbini.Notes
             {
                 m.Items.Add(new ToolStripSeparator());
                 m.Items.Add("Rename…", null, delegate { RenameNode(n); });
-                m.Items.Add("Move to trash", null, delegate { TrashNode(n); });
+                Theme.MarkDanger(m.Items.Add("Move to trash", null, delegate { TrashNode(n); }));
                 m.Items.Add("Show in File Explorer", null, delegate { var p = vault.Full(Rel(n)); try { Process.Start("explorer.exe", IsDir(n) ? "\"" + p + "\"" : "/select,\"" + p + "\""); } catch { } });
             }
             return m;

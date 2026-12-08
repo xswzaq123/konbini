@@ -28,15 +28,15 @@ namespace Konbini.Notes
             var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = true, Padding = new Padding(0, 6, 0, 0) };
             AddBtn(bar, "Duplicate", delegate { var h = Duplicate; if (h != null) h(); });
             AddBtn(bar, "Save as my block", delegate { var h = SaveAsMine; if (h != null) h(); });
-            AddBtn(bar, "Delete", delegate { var h = Delete; if (h != null) h(); });
+            AddBtn(bar, "Delete", delegate { var h = Delete; if (h != null) h(); }, true);
             body = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
             Controls.Add(body); Controls.Add(bar); Controls.Add(title);
             Resize += delegate { FitRows(); };
         }
 
-        static void AddBtn(FlowLayoutPanel f, string t, Action a)
+        static void AddBtn(FlowLayoutPanel f, string t, Action a, bool danger = false)
         {
-            var b = Theme.SecondaryButton(t); b.AutoSize = true; b.Margin = new Padding(0, 0, 4, 4);
+            var b = Theme.SecondaryButton(t); if (danger) Theme.MarkDanger(b); b.AutoSize = true; b.Margin = new Padding(0, 0, 4, 4);
             b.Click += delegate { a(); };
             f.Controls.Add(b);
         }
@@ -159,7 +159,7 @@ namespace Konbini.Notes
                                 set(rel); Fire(null); Rebuild2();
                             }
                         });
-                        if (cur != "") AddBtn(fl, "Remove", delegate { set(""); Fire(null); Rebuild2(); });
+                        if (cur != "") AddBtn(fl, "Remove", delegate { set(""); Fire(null); Rebuild2(); }, true);
                         row.Controls.Add(fl); fl.BringToFront();
                         break;
                     }
@@ -196,7 +196,7 @@ namespace Konbini.Notes
                 hdr.Controls.Add(hl);
                 Action<string, Action, bool> ib = delegate(string t, Action a, bool en)
                 {
-                    var b = Theme.SecondaryButton(t); b.AutoSize = false; b.Width = 30; b.Height = 26; b.Margin = new Padding(0, 0, 3, 0); b.Padding = Padding.Empty; b.Enabled = en;
+                    var b = Theme.SecondaryButton(t); if (t == "✕") Theme.MarkDanger(b); b.AutoSize = false; b.Width = 30; b.Height = 26; b.Margin = new Padding(0, 0, 3, 0); b.Padding = Padding.Empty; b.Enabled = en;
                     b.Click += delegate { a(); }; hdr.Controls.Add(b);
                 };
                 ib("▲", delegate { Swap(items, idx, idx - 1); Fire(null); Rebuild2(); }, idx > 0);

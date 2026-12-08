@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -113,7 +113,7 @@ namespace Konbini.Notes
 
             var buttons = new TableLayoutPanel { Width = W, Height = 40, ColumnCount = 3, Margin = new Padding(0, 10, 0, 0) };
             buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            var del = Theme.SecondaryButton("Delete card"); del.AutoSize = true; del.Anchor = AnchorStyles.Left;
+            var del = Theme.MarkDanger(Theme.SecondaryButton("Delete card")); del.AutoSize = true; del.Anchor = AnchorStyles.Left;
             var ok = Theme.PrimaryButton("Save"); ok.AutoSize = true;
             var cancel = Theme.SecondaryButton("Cancel"); cancel.AutoSize = true; cancel.DialogResult = DialogResult.Cancel;
             buttons.Controls.Add(del, 0, 0); buttons.Controls.Add(ok, 1, 0); buttons.Controls.Add(cancel, 2, 0);
