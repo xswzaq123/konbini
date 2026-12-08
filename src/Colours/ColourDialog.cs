@@ -208,8 +208,14 @@ namespace Konbini.Colours
         {
             readonly Color[] colours; readonly float k;
             public event Action<Color> Picked;
-            public SwatchRow(Color[] c, float scale) { colours = c; k = scale; DoubleBuffered = true; Cursor = Cursors.Hand; }
-            Rectangle Cell(int i) { int sz = (int)(24 * k), gp = (int)(4 * k); return new Rectangle(i * (sz + gp), 0, sz, sz); }
+            public SwatchRow(Color[] c, float scale) { colours = c; k = scale; DoubleBuffered = true; Cursor = Cursors.Hand; ResizeRedraw = true; }
+            Rectangle Cell(int i)
+            {
+                // one even row: the swatches share the full width, so none wraps or is cut off
+                int n = Math.Max(1, colours.Length), gp = Math.Max(2, (int)(4 * k));
+                int sz = Math.Max(8, Math.Min((int)(28 * k), (Width - (n - 1) * gp) / n));
+                return new Rectangle(i * (sz + gp), 0, sz, sz);
+            }
             protected override void OnPaint(PaintEventArgs e)
             {
                 e.Graphics.Clear(Theme.Bg);
