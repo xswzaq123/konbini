@@ -128,6 +128,7 @@ namespace Konbini.Notes
             };
             ok.Click += delegate { if (Commit(card)) { DialogResult = DialogResult.OK; Close(); } };
             RebuildChecks();
+            Ui.FrameBoxes(this);
             Theme.Apply(this);
             BackColor = Theme.Bg;
             dueMsg.ForeColor = Color.FromArgb(220, 38, 38);

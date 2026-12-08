@@ -1183,6 +1183,7 @@ namespace Konbini.Notes
                 flow.Controls.Add(lbl); flow.Controls.Add(box); flow.Controls.Add(buttons);
                 f.Controls.Add(flow);
                 f.AcceptButton = ok; f.CancelButton = cancel;
+                Ui.FrameBoxes(f);
                 Theme.Apply(f);
                 f.BackColor = Theme.Bg;
                 f.Shown += delegate { box.SelectAll(); box.Focus(); };
