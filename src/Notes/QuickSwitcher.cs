@@ -19,10 +19,10 @@ namespace Konbini.Notes
         {
             all = notes.ToList();
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
-            KeyPreview = true; Size = new Size(420, 330); BackColor = Theme.Border; Padding = new Padding(1);
+            KeyPreview = true; Size = new Size(Theme.Px(420), Theme.Px(330)); BackColor = Theme.Border; Padding = new Padding(1);
             var inner = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Card };
             box = new TextBox { Dock = DockStyle.Top, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", Theme.Pt(11f)), BackColor = Theme.Input, ForeColor = Theme.Text };
-            list = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 34, BackColor = Theme.Card, ForeColor = Theme.Text };
+            list = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = Theme.Px(34), BackColor = Theme.Card, ForeColor = Theme.Text };
             inner.Controls.Add(list); inner.Controls.Add(box);
             Controls.Add(inner);
             Ui.Cue(box, "Go to note…");
@@ -65,7 +65,7 @@ namespace Konbini.Notes
             using (var b = new SolidBrush(sel ? Theme.Selected : Theme.Card)) e.Graphics.FillRectangle(b, e.Bounds);
             var name = Path.GetFileNameWithoutExtension(rel);
             var dir = Path.GetDirectoryName(rel);
-            var r = new Rectangle(e.Bounds.X + 10, e.Bounds.Y, e.Bounds.Width - 20, e.Bounds.Height);
+            var r = new Rectangle(e.Bounds.X + Theme.Space(3), e.Bounds.Y, e.Bounds.Width - Theme.Space(3) * 2, e.Bounds.Height);
             TextRenderer.DrawText(e.Graphics, name, Font, r, sel ? Theme.SelectedText : Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             if (!string.IsNullOrEmpty(dir))
                 TextRenderer.DrawText(e.Graphics, dir, Font, r, sel ? Theme.SelectedText : Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
