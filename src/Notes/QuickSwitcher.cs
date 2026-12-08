@@ -21,7 +21,7 @@ namespace Konbini.Notes
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
             KeyPreview = true; Size = new Size(420, 330); BackColor = Theme.Border; Padding = new Padding(1);
             var inner = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Card };
-            box = new TextBox { Dock = DockStyle.Top, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 11f), BackColor = Theme.Input, ForeColor = Theme.Text };
+            box = new TextBox { Dock = DockStyle.Top, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", Theme.Pt(11f)), BackColor = Theme.Input, ForeColor = Theme.Text };
             list = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 34, BackColor = Theme.Card, ForeColor = Theme.Text };
             inner.Controls.Add(list); inner.Controls.Add(box);
             Controls.Add(inner);

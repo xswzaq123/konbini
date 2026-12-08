@@ -224,6 +224,16 @@ try {
     [Windows.Forms.CheckBox].GetMethod("OnClick", [Reflection.BindingFlags]"NonPublic,Instance").Invoke($head, @([EventArgs]::Empty)); Pump 300
     Check 'group on turns every member on' (@($members | Where-Object { -not $_.Checked }).Count -eq 0 -and $head.CheckState -eq 'Checked')
     Check 'group on saved' (-not ((Get-Content $sFile) -match '^disabledTools=.*Colour Picker'))
+    # Text size: saved as textScale=, reloads, and theme fonts derive from it
+    $sType.GetField('TextScaleNext').SetValue($null, 130); $sType.GetMethod('SaveQuietly').Invoke($null, @())
+    Check 'text size saved' ((Get-Content $sFile) -contains 'textScale=130')
+    $sType.GetField('TextScale').SetValue($null, 100); $sType.GetField('TextScaleNext').SetValue($null, 100); $sType.GetMethod('Load').Invoke($null, @())
+    Check 'text size reloads' ($sType.GetField('TextScale').GetValue($null) -eq 130 -and $sType.GetField('TextScaleNext').GetValue($null) -eq 130)
+    $tType = $asm.GetType('Konbini.Theme'); $pt = $tType.GetMethod('Pt')
+    Check 'Theme.Pt scales with text size' ([math]::Abs($pt.Invoke($null, @([single]10)) - 13) -lt 0.01)
+    $sType.GetField('TextScale').SetValue($null, 100); $sType.GetField('TextScaleNext').SetValue($null, 100); $sType.GetMethod('SaveQuietly').Invoke($null, @())
+    Check 'theme fonts derive from the size' ([math]::Abs($tType.GetField('Body').GetValue($null).SizeInPoints - $pt.Invoke($null, @([single]9.5))) -lt 0.01)
+    Check 'text size combo and restart row exist' ((Find-Ctl $form { param($x) $x.Name -eq 'textScale' }) -ne $null)
     # Favourites: own group at the top in the user's order, moved out of their category, saved and reloaded
     $favs = $sType.GetField('FavoriteTools').GetValue($null)
     $setFav = $form.GetType().GetMethod('SetFavorite', [Reflection.BindingFlags]'NonPublic,Instance')

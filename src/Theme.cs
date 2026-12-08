@@ -16,10 +16,14 @@ namespace Konbini
         public static Color Sidebar, SidebarText, SidebarMuted, SidebarSel, SidebarInput;
         public static bool IsDark;
 
-        public static readonly Font Body = new Font("Segoe UI", 9.5f);
-        public static readonly Font Title = new Font("Segoe UI Semibold", 18f);
-        public static readonly Font Bold = new Font("Segoe UI Semibold", 9.5f);
-        public static readonly Font Small = new Font("Segoe UI Semibold", 8.25f);
+        /// <summary>A point size scaled by the user's text-size setting (Settings.TextScale, read at start-up).</summary>
+        public static float Pt(float points) { return points * Settings.TextScale / 100f; }
+        /// <summary>A pixel measure (row height, button height) that grows with the text size.</summary>
+        public static int Px(int pixels) { return (int)Math.Round(pixels * Settings.TextScale / 100f); }
+        public static readonly Font Body = new Font("Segoe UI", Pt(9.5f));
+        public static readonly Font Title = new Font("Segoe UI Semibold", Pt(18f));
+        public static readonly Font Bold = new Font("Segoe UI Semibold", Pt(9.5f));
+        public static readonly Font Small = new Font("Segoe UI Semibold", Pt(8.25f));
 
         // Control.Tag markers that tell Apply how to colour a control.
         public const string Primary = "primary", MutedTag = "muted", SidebarTag = "sidebar", ToggleOn = "toggle-on", ToggleOff = "toggle-off";
@@ -439,6 +443,16 @@ namespace Konbini
             DropDownStyle = ComboBoxStyle.DropDownList;
             DrawMode = DrawMode.OwnerDrawFixed;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        // With larger text the fixed widths set by tools would cut the words off: grow to fit the longest item.
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (Settings.TextScale <= 100 || Items.Count == 0) return;
+            int w = 0;
+            foreach (var it in Items) w = Math.Max(w, TextRenderer.MeasureText(GetItemText(it), Font).Width);
+            Width = Math.Max(Width, w + Math.Max(16, Height * 3 / 4) + 18);
         }
 
         protected override void OnPaint(PaintEventArgs e)

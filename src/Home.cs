@@ -186,7 +186,8 @@ namespace Konbini
     // A scrolling panel holding a full-width, auto-height layout: it can scroll down on small windows but never sideways.
     public class HomeView : Panel
     {
-        private const int CardMin = 230, Gap = 12, ZoneTall = 200, ZoneShort = 64, ListHeight = 240;
+        private static readonly int CardMin = Theme.Px(230), ZoneTall = Theme.Px(200), ZoneShort = Theme.Px(64), ListHeight = Theme.Px(240);
+        private const int Gap = 12;
         private readonly BatchImagePanel staging;
         private readonly System.Windows.Forms.Timer reanalyse;
 
@@ -497,7 +498,7 @@ namespace Konbini
         private void Place()
         {
             browse.Visible = !compact;   // once files are listed, the list's own toolbar has Add files / Add folder
-            browse.Location = new Point((Width - browse.Width) / 2, Height / 2 + 22);
+            browse.Location = new Point((Width - browse.Width) / 2, Height / 2 + Theme.Px(22));
         }
 
         protected override void OnLayout(LayoutEventArgs e) { base.OnLayout(e); Place(); }
@@ -518,11 +519,11 @@ namespace Konbini
                     new Rectangle(0, 0, Width, Height), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
                 return;
             }
-            using (var big = new Font("Segoe UI Semibold", 15f))
+            using (var big = new Font("Segoe UI Semibold", Theme.Pt(15f)))
                 TextRenderer.DrawText(g, hot ? "Drop to see what you can do" : "Drop files or folders here", big,
-                    new Rectangle(0, Height / 2 - 52, Width, 34), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                    new Rectangle(0, Height / 2 - Theme.Px(52), Width, Theme.Px(34)), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             TextRenderer.DrawText(g, "Images, videos, documents, audio, archives… Konbini suggests the right tool.", Theme.Body,
-                new Rectangle(0, Height / 2 - 16, Width, 24), Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                new Rectangle(0, Height / 2 - Theme.Px(52) + Theme.Px(34) + 2, Width, Theme.Px(24)), Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
     }
 

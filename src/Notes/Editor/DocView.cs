@@ -106,7 +106,7 @@ namespace Konbini.Notes
         Color TextColor { get { return doc.Style.Text ?? Theme.Text; } }
         Color PageColor { get { return doc.Style.Background ?? Theme.Card; } }
         Color AccentColor { get { return doc.Style.Accent ?? Theme.Accent; } }
-        float BaseSize { get { return doc.Style.Size > 0 ? doc.Style.Size : 11f; } }
+        float BaseSize { get { return doc.Style.Size > 0 ? doc.Style.Size : Theme.Pt(11f); } }
         string Family { get { return doc.Style.Font != "" ? doc.Style.Font : "Segoe UI"; } }
 
         void ClearFonts() { foreach (var f in fonts.Values) f.Dispose(); fonts.Clear(); }

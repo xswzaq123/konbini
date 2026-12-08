@@ -28,7 +28,7 @@ namespace Konbini
             opts.Controls.Add(Ui.L("Mode:"), 0, 0); opts.Controls.Add(mode, 1, 0); opts.SetColumnSpan(mode, 3);
             var sizeRow = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty };
             var link = new CheckBox { Appearance = Appearance.Button, Text = "🔓", Width = 34, Height = 26,
-                TextAlign = ContentAlignment.MiddleCenter, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI Emoji", 10f),
+                TextAlign = ContentAlignment.MiddleCenter, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI Emoji", Theme.Pt(10f)),
                 Margin = new Padding(2, 2, 6, 0), Cursor = Cursors.Hand };
             link.FlatAppearance.BorderColor = Color.FromArgb(210, 212, 218);
             link.FlatAppearance.CheckedBackColor = Theme.Selected;

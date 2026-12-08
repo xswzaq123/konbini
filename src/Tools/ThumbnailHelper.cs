@@ -119,7 +119,7 @@ namespace Konbini
 
             var scoreCard = new Card { Title = "READABILITY CHECK", Dock = DockStyle.Fill, Margin = Padding.Empty };
             // The score sits on the card's heading line, right-aligned, so the list of checks gets the whole body.
-            scoreLabel = new Label { AutoSize = true, Font = new Font(Theme.Body.FontFamily, 13f, FontStyle.Bold), Text = "", Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            scoreLabel = new Label { AutoSize = true, Font = new Font(Theme.Body.FontFamily, Theme.Pt(13f), FontStyle.Bold), Text = "", Anchor = AnchorStyles.Top | AnchorStyles.Right };
             Action placeScore = () => scoreLabel.Location = new Point(scoreCard.ClientSize.Width - scoreCard.Padding.Right - scoreLabel.Width, Math.Max(4, (scoreCard.Padding.Top - scoreLabel.Height) / 2 + 1));
             scoreCard.Resize += delegate { placeScore(); };
             scoreLabel.SizeChanged += delegate { placeScore(); };
@@ -536,7 +536,7 @@ namespace Konbini
 
         private void AddHint()
         {
-            var hint = new Label { AutoSize = true, Font = new Font(Theme.Body.FontFamily, 12f), UseMnemonic = false, Margin = new Padding(4, 20, 0, 0), MaximumSize = new Size(520, 0),
+            var hint = new Label { AutoSize = true, Font = new Font(Theme.Body.FontFamily, Theme.Pt(12f)), UseMnemonic = false, Margin = new Padding(4, 20, 0, 0), MaximumSize = new Size(520, 0),
                 Text = "Open your thumbnail or a frame from the video, drop it anywhere on this page, or paste a screenshot with Ctrl+V.\n\nYou'll get a batch of ideas: your picture in different genres' looks with different text. Keep the promising ones, ask for more like them, or make a whole new batch, as often as you like. Each is previewed the way YouTube shows it, next to other videos." };
             hint.Tag = "muted";
             tiles.Controls.Add(hint);

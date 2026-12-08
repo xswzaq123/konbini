@@ -18,18 +18,19 @@ namespace Konbini
         static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr w, IntPtr l);
 
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
-            bool first;
-            using (var instance = new System.Threading.Mutex(true, InstanceName, out first))
+            // After "Restart now" the new copy waits for the old one to release the lock instead of treating it as a second instance.
+            bool restarted = Array.IndexOf(args, "--restarted") >= 0, first;
+            using (var instance = new System.Threading.Mutex(false, InstanceName))
             {
+                try { first = instance.WaitOne(restarted ? 15000 : 0); } catch (System.Threading.AbandonedMutexException) { first = true; }
                 if (!first)
                 {
                     PostMessage((IntPtr)0xFFFF, ShowMessage, IntPtr.Zero, IntPtr.Zero);   // HWND_BROADCAST
                     return;
                 }
-                Run();
-                GC.KeepAlive(instance);
+                try { Run(); } finally { instance.ReleaseMutex(); }
             }
         }
 
@@ -69,15 +70,15 @@ namespace Konbini
             ApplyStartSize();
             Font = Theme.Body;
 
-            sidebar = new Panel { Dock = DockStyle.Left, Width = 232, Padding = new Padding(14, 16, 14, 12), Tag = Theme.SidebarTag };
-            var brand = new Label { Text = "◆ Konbini", Dock = DockStyle.Top, Height = 46, ForeColor = Color.White,
-                Font = new Font("Segoe UI Semibold", 14f), Padding = new Padding(2, 0, 0, 0), Cursor = Cursors.Hand };
+            sidebar = new Panel { Dock = DockStyle.Left, Width = 232 + (Theme.Px(232) - 232) * 2 / 3, Padding = new Padding(14, 16, 14, 12), Tag = Theme.SidebarTag };
+            var brand = new Label { Text = "◆ Konbini", Dock = DockStyle.Top, Height = Theme.Px(46), ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", Theme.Pt(14f)), Padding = new Padding(2, 0, 0, 0), Cursor = Cursors.Hand };
             brand.Click += delegate { if (inNotes) SwitchWorkspace(false); else GoHome(); };
             HomeTool.Tools = tools.Where(Settings.IsEnabled).ToList();
             HomeTool.Open = OpenToolWith;
             HomeTool.PanelFor = PanelFor;
             // Borderless search field inside a padded "pill" so it doesn't get the harsh system border.
-            searchBox = new Panel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(10, 8, 10, 6) };
+            searchBox = new Panel { Dock = DockStyle.Top, Height = Theme.Px(34), Padding = new Padding(10, 8, 10, 6) };
             search = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Font = Theme.Body };
             searchBox.Controls.Add(search);
             searchBox.Paint += (s, e) =>
@@ -89,12 +90,12 @@ namespace Konbini
             SetCue(search, "Search tools…");
             var gap = new Panel { Dock = DockStyle.Top, Height = 14 };
             nav = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None,
-                DrawMode = DrawMode.OwnerDrawVariable, ItemHeight = 34, IntegralHeight = false };
+                DrawMode = DrawMode.OwnerDrawVariable, ItemHeight = Theme.Px(34), IntegralHeight = false };
             // Group headers get their own taller rows: room above for a divider, the heading sitting just over its tools.
             nav.MeasureItem += (s, e) =>
             {
                 bool header = e.Index >= 0 && e.Index < nav.Items.Count && nav.Items[e.Index] is string;
-                e.ItemHeight = !header ? 34 : e.Index > 0 && !(nav.Items[e.Index - 1] is HomeTool) ? HeaderRow : HeaderRow - 14;
+                e.ItemHeight = !header ? Theme.Px(34) : e.Index > 0 && !(nav.Items[e.Index - 1] is HomeTool) ? HeaderRow : HeaderRow - 14;
             };
             nav.DrawItem += DrawNavItem;
             HookFavorites();
@@ -108,14 +109,14 @@ namespace Konbini
                 if (BlockedByRun()) { reverting = true; try { nav.SelectedItem = currentTool; if (nav.SelectedItem != currentTool) nav.ClearSelected(); } finally { reverting = false; } return; }
                 ShowTool(t);
             };
-            settingsBtn = new Button { Text = "⚙   Settings", Dock = DockStyle.Bottom, Height = 38, FlatStyle = FlatStyle.Flat,
+            settingsBtn = new Button { Text = "⚙   Settings", Dock = DockStyle.Bottom, Height = Theme.Px(38), FlatStyle = FlatStyle.Flat,
                 TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0), Cursor = Cursors.Hand };
             settingsBtn.FlatAppearance.BorderSize = 0;
             settingsBtn.Click += delegate { if (content.Controls.Count == 0 || content.Controls[0] != settingsView) { if (!BlockedByRun()) ShowSettings(); } };
             sidebar.Controls.Add(nav); sidebar.Controls.Add(gap); sidebar.Controls.Add(search);
             toolSide = new Control[] { nav, gap, search };
             // Tools | Notes, under the brand (docked controls added later sit higher). Hidden while Notes is off.
-            wsSwitch = new WorkspaceSwitch { Dock = DockStyle.Top, Height = 44, Visible = Settings.IsEnabled(Settings.NotesName) };
+            wsSwitch = new WorkspaceSwitch { Dock = DockStyle.Top, Height = Theme.Px(44), Visible = Settings.IsEnabled(Settings.NotesName) };
             wsSwitch.Picked += delegate { SwitchWorkspace(wsSwitch.NotesSelected); };
             sidebar.Controls.Add(wsSwitch);
             sidebar.Controls.Add(brand);
@@ -276,7 +277,7 @@ namespace Konbini
             if (sel != null && nav.Items.Contains(sel)) nav.SelectedItem = sel;
         }
 
-        private const int HeaderRow = 48; // divider gap + heading
+        private static readonly int HeaderRow = 34 + Theme.Px(14); // divider gap + heading
 
         private const string FavHeader = "★  FAVOURITES";
 
@@ -423,7 +424,7 @@ namespace Konbini
             return -1;
         }
 
-        private static readonly Font HeaderFont = new Font("Segoe UI Semibold", 8f);
+        private static readonly Font HeaderFont = new Font("Segoe UI Semibold", Theme.Pt(8f));
 
         private void DrawNavItem(object s, DrawItemEventArgs e)
         {
@@ -710,10 +711,12 @@ namespace Konbini
             stack.AutoScroll = false; stack.HorizontalScroll.Maximum = 0; stack.HorizontalScroll.Visible = false; stack.HorizontalScroll.Enabled = false; stack.AutoScroll = true;
             Controls.Add(stack);
 
-            stack.Controls.Add(Group("Appearance", "Theme",
+            var appearance = Group("Appearance", "Theme",
                 new[] { Settings.ThemeSystem, Settings.ThemeLight, Settings.ThemeDark },
                 new[] { "Match Windows", "Light", "Dark" },
-                Settings.ThemeMode, v => Settings.ThemeMode = v));
+                Settings.ThemeMode, v => Settings.ThemeMode = v);
+            AddTextSize(appearance);
+            stack.Controls.Add(appearance);
 
             stack.Controls.Add(Group("Batches", "Default view for image lists",
                 new[] { Settings.ViewList, Settings.ViewThumbnails },
@@ -732,6 +735,40 @@ namespace Konbini
             var path = Theme.MutedLabel("Konbini " + AppInfo.Version + (AppInfo.Portable ? " (portable — data is kept next to Konbini.exe)" : "") + "\nSettings file: " + Settings.FilePath);
             path.Margin = new Padding(3, 12, 3, 3);
             stack.Controls.Add(path);
+        }
+
+        // Text size: fonts are built at start-up from the saved value, so a change shows after a restart.
+        private void AddTextSize(Card appearance)
+        {
+            var flow = appearance.Controls.OfType<FlowLayoutPanel>().First();
+            flow.Controls.Add(new Label { Text = "Text size", AutoSize = true, Font = Theme.Bold, Margin = new Padding(0, 10, 0, 4) });
+            var row = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = true };
+            var combo = new FlatCombo { Width = 160, Name = "textScale", Margin = new Padding(0, 0, 12, 0) };
+            foreach (int s in Settings.TextScales) combo.Items.Add(s + "%" + (s == 100 ? " (default)" : ""));
+            combo.SelectedIndex = Math.Max(0, Array.IndexOf(Settings.TextScales, Settings.TextScaleNext));
+            var restart = Theme.PrimaryButton("Restart now"); restart.Name = "restartNow"; restart.Margin = new Padding(0, 0, 12, 0);
+            var hint = Theme.MutedLabel("Restart Konbini to apply"); hint.Margin = new Padding(0, 6, 0, 0); hint.Name = "restartHint";
+            Action pending = delegate { bool p = Settings.TextScaleNext != Settings.TextScale; restart.Visible = hint.Visible = p; };
+            combo.SelectedIndexChanged += delegate
+            {
+                if (combo.SelectedIndex < 0) return;
+                Settings.TextScaleNext = Settings.TextScales[combo.SelectedIndex];
+                Settings.SaveQuietly();
+                pending();
+            };
+            restart.Click += delegate
+            {
+                var form = FindForm();
+                Settings.SaveQuietly();
+                if (form == null) return;
+                form.Close();                     // flushes Notes; stays open if a tool is busy
+                if (!form.IsDisposed) return;
+                // The new copy waits for this one's single-instance lock before it starts.
+                try { System.Diagnostics.Process.Start(Application.ExecutablePath, "--restarted"); } catch { }
+            };
+            row.Controls.Add(combo); row.Controls.Add(restart); row.Controls.Add(hint);
+            flow.Controls.Add(row);
+            pending();
         }
 
         // Workspaces beside Tools. Each one is off until turned on here; off means it isn't built and uses nothing.

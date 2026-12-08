@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -18,6 +18,11 @@ namespace Konbini
         public static string ThemeMode = ThemeSystem;
         public static string DefaultView = ViewList;
         public static string WindowSize = SizeLarge;
+        /// <summary>Text size in percent: 100, 115, 130 or 150. Read at start-up (fonts are built from it), so a change needs a restart.</summary>
+        public static int TextScale = 100;
+        /// <summary>The size chosen in Settings (saved); equals TextScale until the user picks another, which applies after a restart.</summary>
+        public static int TextScaleNext = 100;
+        public static readonly int[] TextScales = { 100, 115, 130, 150 };
         public static string BgModel = "";   // "" = use the model recommended for this PC
         /// <summary>Notes workspace: the vault folder ("" = none picked yet) and the workspace shown last ("tools" or "notes").</summary>
         public static string NotesVault = "", LastWorkspace = "tools";
@@ -67,6 +72,7 @@ namespace Konbini
                     else if (k == "notesVault") NotesVault = v;
                     else if (k == "lastWorkspace" && (v == "tools" || v == "notes")) LastWorkspace = v;
                     else if (k == "windowSize" && (v == SizeLarge || v == SizeMedium || v == SizeMaximized || v == SizeRemember)) WindowSize = v;
+                    else if (k == "textScale") { int ts; if (int.TryParse(v, out ts) && Array.IndexOf(TextScales, ts) >= 0) TextScale = TextScaleNext = ts; }
                     else if (k == "lastMaximized") LastMaximized = v == "1";
                     else if (k == "freeGameStores") { FreeGameStores.Clear(); foreach (var n in v.Split('|')) if (n.Trim().Length > 0) FreeGameStores.Add(n.Trim()); }
                     else if (k == "favoriteTools") { FavoriteTools.Clear(); foreach (var n in v.Split('|')) { var t = n.Trim(); if (t.Length > 0 && !FavoriteTools.Contains(t)) FavoriteTools.Add(t); } }
@@ -96,7 +102,7 @@ namespace Konbini
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-                File.WriteAllLines(FilePath, new[] { "theme=" + ThemeMode, "defaultView=" + DefaultView, "windowSize=" + WindowSize, "bgModel=" + BgModel, "notesVault=" + NotesVault, "lastWorkspace=" + LastWorkspace,
+                File.WriteAllLines(FilePath, new[] { "theme=" + ThemeMode, "defaultView=" + DefaultView, "windowSize=" + WindowSize, "textScale=" + TextScaleNext, "bgModel=" + BgModel, "notesVault=" + NotesVault, "lastWorkspace=" + LastWorkspace,
                     "lastBounds=" + LastBounds.X + "," + LastBounds.Y + "," + LastBounds.Width + "," + LastBounds.Height,
                     "lastMaximized=" + (LastMaximized ? "1" : "0"), "disabledTools=" + string.Join("|", DisabledTools.OrderBy(n => n).ToArray()), "enabledTools=" + string.Join("|", EnabledTools.OrderBy(n => n).ToArray()),
                     "favoriteTools=" + string.Join("|", FavoriteTools.ToArray()), "freeGameStores=" + string.Join("|", FreeGameStores.OrderBy(n => n).ToArray()) });

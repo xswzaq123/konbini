@@ -611,8 +611,9 @@ namespace Konbini
 
             // Options + output
             var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 8, 0, 0) };
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+            int optShare = 55 + (Settings.TextScale - 100) / 5;   // bigger text needs more room for the options
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, optShare));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100 - optShare));
 
             var optBox = new Card { Title = "Options", Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 0, 6, 0) };
             options.Dock = DockStyle.Fill;

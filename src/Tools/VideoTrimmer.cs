@@ -217,7 +217,7 @@ namespace Konbini
             body.Controls.Add(row, 0, 2);
 
             var labels = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true, Margin = new Padding(0, 2, 0, 0) };
-            timeLbl = new Label { AutoSize = true, Font = new Font("Consolas", 10f), Margin = new Padding(0, 3, 16, 0) };
+            timeLbl = new Label { AutoSize = true, Font = new Font("Consolas", Theme.Pt(10f)), Margin = new Padding(0, 3, 16, 0) };
             rangeLbl = new Label { AutoSize = true, ForeColor = Theme.Muted, Tag = Theme.MutedTag, Margin = new Padding(0, 4, 0, 0) };
             var resetLink = new LinkLabel { Text = "Reset", AutoSize = true, Margin = new Padding(10, 4, 0, 0), LinkBehavior = LinkBehavior.HoverUnderline,
                 LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentHover, DisabledLinkColor = Theme.Muted };

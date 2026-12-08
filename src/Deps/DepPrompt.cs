@@ -39,7 +39,7 @@ namespace Konbini.Deps
                 ClientSize = new Size(440, 130), Font = SystemFonts.MessageBoxFont,
             })
             {
-                var title = new Label { Text = d.DisplayName, AutoSize = true, Location = new Point(16, 14), Font = new Font(dlg.Font.FontFamily, 10f, FontStyle.Bold) };
+                var title = new Label { Text = d.DisplayName, AutoSize = true, Location = new Point(16, 14), Font = new Font(dlg.Font.FontFamily, Theme.Pt(10f), FontStyle.Bold) };
                 var status = Theme.MutedLabel("Starting…"); status.Location = new Point(16, 42); status.AutoSize = true;
                 var bar = new SlimProgress { Location = new Point(16, 66), Width = 408, Maximum = 1000 };
                 var cancel = Theme.SecondaryButton("Cancel"); cancel.Location = new Point(334, 88); cancel.Width = 90;

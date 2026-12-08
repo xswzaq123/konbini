@@ -51,10 +51,10 @@ namespace Konbini.Notes
         {
             // ---------- sidebar ----------
             Sidebar = new Panel { Dock = DockStyle.Fill, Tag = Theme.SidebarTag };
-            vaultLbl = new Label { Dock = DockStyle.Top, Height = 34, TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand, AutoEllipsis = true, Padding = new Padding(4, 0, 0, 0) };
+            vaultLbl = new Label { Dock = DockStyle.Top, Height = Theme.Px(34), TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand, AutoEllipsis = true, Padding = new Padding(4, 0, 0, 0) };
             vaultLbl.Click += delegate { VaultMenu().Show(vaultLbl, new Point(0, vaultLbl.Height)); };
             search = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None };
-            searchWrap = new Panel { Dock = DockStyle.Top, Height = 30, Padding = new Padding(8, 7, 8, 4) };
+            searchWrap = new Panel { Dock = DockStyle.Top, Height = Theme.Px(30), Padding = new Padding(8, 7, 8, 4) };
             searchWrap.Controls.Add(search);
             Ui.Cue(search, "Search notes…");
             // The native cue banner doesn't show with our themed borderless box, so draw our own placeholder.
@@ -63,15 +63,15 @@ namespace Konbini.Notes
             search.Controls.Add(cue);
             search.TextChanged += delegate { cue.Visible = search.TextLength == 0; };
             search.SizeChanged += delegate { cue.Top = Math.Max(0, (search.ClientSize.Height - cue.Height) / 2); };
-            newBtn = new Button { Text = "+  New note", Dock = DockStyle.Top, Height = 32, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand };
+            newBtn = new Button { Text = "+  New note", Dock = DockStyle.Top, Height = Theme.Px(32), FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand };
             newBtn.FlatAppearance.BorderSize = 0;
             newBtn.Click += delegate { NewNote(SelectedFolder()); };
-            boardBtn = new Button { Text = "+  New board", Dock = DockStyle.Top, Height = 32, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand };
+            boardBtn = new Button { Text = "+  New board", Dock = DockStyle.Top, Height = Theme.Px(32), FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand };
             boardBtn.FlatAppearance.BorderSize = 0;
             boardBtn.Click += delegate { NewBoard(SelectedFolder()); };
             // Owner-drawn end to end (row, selection pill, hover, chevron, text): no native theme, so Windows paints no selection of its own.
-            tree = new NoteTree { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, HideSelection = false, ShowLines = false, ShowRootLines = false, ShowPlusMinus = false, FullRowSelect = true, ItemHeight = 28, AllowDrop = true, LabelEdit = false, DrawMode = TreeViewDrawMode.OwnerDrawAll, Indent = 16 };
-            hits = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Visible = false, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 40 };
+            tree = new NoteTree { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, HideSelection = false, ShowLines = false, ShowRootLines = false, ShowPlusMinus = false, FullRowSelect = true, ItemHeight = Theme.Px(28), AllowDrop = true, LabelEdit = false, DrawMode = TreeViewDrawMode.OwnerDrawAll, Indent = 16 };
+            hits = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Visible = false, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = Theme.Px(40) };
             // The wrapper paints the faint border shown while a drop would land in the vault root.
             treeWrap = new Panel { Dock = DockStyle.Fill, Padding = new Padding(2) };
             treeWrap.Paint += (s, e) =>
@@ -146,16 +146,16 @@ namespace Konbini.Notes
             View = page;
             editor = new DocView { Dock = DockStyle.Fill, Visible = false };
             toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(0, 0, 0, 6) };
-            titleLbl = new Label { Dock = DockStyle.Top, Height = 40, Font = Theme.Title, AutoEllipsis = true, Tag = "" };
-            savedLbl = Theme.MutedLabel(""); savedLbl.Dock = DockStyle.Top; savedLbl.AutoSize = false; savedLbl.Height = 20;
+            titleLbl = new Label { Dock = DockStyle.Top, Height = Theme.Px(40), Font = Theme.Title, AutoEllipsis = true, Tag = "" };
+            savedLbl = Theme.MutedLabel(""); savedLbl.Dock = DockStyle.Top; savedLbl.AutoSize = false; savedLbl.Height = Theme.Px(20);
             backlinks = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = true, Padding = new Padding(0, 6, 0, 0) };
             emptyLbl = Theme.MutedLabel(""); emptyLbl.Dock = DockStyle.Fill; emptyLbl.AutoSize = false; emptyLbl.TextAlign = ContentAlignment.MiddleCenter;
             pane = new BlockPane();
-            wordLbl = Theme.MutedLabel(""); wordLbl.Dock = DockStyle.Bottom; wordLbl.AutoSize = false; wordLbl.Height = 22; wordLbl.TextAlign = ContentAlignment.MiddleRight;
+            wordLbl = Theme.MutedLabel(""); wordLbl.Dock = DockStyle.Bottom; wordLbl.AutoSize = false; wordLbl.Height = Theme.Px(22); wordLbl.TextAlign = ContentAlignment.MiddleRight;
             wordTimer.Tick += delegate { wordTimer.Stop(); UpdateWords(); };
             page.Controls.Add(editor); page.Controls.Add(pane); page.Controls.Add(emptyLbl); page.Controls.Add(backlinks); page.Controls.Add(wordLbl); page.Controls.Add(toolbar); page.Controls.Add(savedLbl); page.Controls.Add(titleLbl);
 
-            kindBox = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Margin = new Padding(0, 3, 8, 2) };
+            kindBox = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = Theme.Px(130), Margin = new Padding(0, 3, 8, 2) };
             kindBox.Items.AddRange(KindNames); kindBox.SelectedIndex = 0;
             kindBox.SelectedIndexChanged += delegate { if (!syncingKind && kindBox.SelectedIndex >= 0) { editor.SetBlockKind(Kinds[kindBox.SelectedIndex]); editor.Focus(); } };
             toolbar.Controls.Add(kindBox);
@@ -224,8 +224,8 @@ namespace Konbini.Notes
         Button Tool(string text, string tip, Action act, FontStyle fs)
         {
             var b = Theme.SecondaryButton(text);
-            b.Font = new Font("Segoe UI", 9.5f, fs); b.Margin = new Padding(0, 2, 4, 2);
-            b.AutoSize = false; b.Padding = Padding.Empty; b.Height = 28;
+            b.Font = new Font("Segoe UI", Theme.Pt(9.5f), fs); b.Margin = new Padding(0, 2, 4, 2);
+            b.AutoSize = false; b.Padding = Padding.Empty; b.Height = Theme.Px(28);
             b.Width = Math.Max(32, TextRenderer.MeasureText(text, b.Font).Width + 18);
             if (act != null) b.Click += delegate { act(); editor.Focus(); };
             new ToolTip().SetToolTip(b, tip);
