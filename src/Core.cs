@@ -496,7 +496,7 @@ namespace Konbini
         private Button addFilesBtn;
         private string noun = "image";
         // What the list holds ("image", "file"): used in button and status text.
-        public string Noun { get { return noun; } set { noun = value; addFilesBtn.Text = "Add " + value + "s…"; if (dropHint != null) dropHint.Text = "Drag & drop " + value + "s or folders here"; UpdateStatus(); } }
+        public string Noun { get { return noun; } set { noun = value; addFilesBtn.Text = "Add " + value + "s…"; if (dropHint != null) dropHint.Text = "Drag & drop " + value + "s or folders here, or press Add " + value + "s…"; UpdateStatus(); } }
 
         private TableLayoutPanel root;
         private Card listCard;
@@ -605,7 +605,7 @@ namespace Konbini
             Settings.Changed += onSettings;
             Disposed += delegate { Settings.Changed -= onSettings; };
 
-            var hint = new Label { Text = "Drag & drop images or folders here", ForeColor = Theme.Muted, AutoSize = true,
+            var hint = new Label { Text = "Drag & drop images or folders here, or press Add images…", ForeColor = Theme.Muted, AutoSize = true,
                 BackColor = Theme.Card, UseMnemonic = false, Tag = Theme.MutedTag };
             List.Controls.Add(hint);
             List.Resize += delegate { hint.Location = new Point((List.Width - hint.Width) / 2, List.Height / 2); };
