@@ -22,7 +22,7 @@ namespace Konbini.Notes
         readonly Label vaultLbl;
         readonly TextBox search;
         readonly Panel searchWrap;
-        readonly TreeView tree;
+        readonly NoteTree tree;
         readonly ListBox hits;
         readonly Button newBtn;
         readonly DocView editor;
@@ -72,7 +72,18 @@ namespace Konbini.Notes
             // Owner-drawn end to end (row, selection pill, hover, chevron, text): no native theme, so Windows paints no selection of its own.
             tree = new NoteTree { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, HideSelection = false, ShowLines = false, ShowRootLines = false, ShowPlusMinus = false, FullRowSelect = true, ItemHeight = 28, AllowDrop = true, LabelEdit = false, DrawMode = TreeViewDrawMode.OwnerDrawAll, Indent = 16 };
             hits = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Visible = false, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 40 };
-            Sidebar.Controls.Add(tree); Sidebar.Controls.Add(hits);
+            // The wrapper paints the faint border shown while a drop would land in the vault root.
+            treeWrap = new Panel { Dock = DockStyle.Fill, Padding = new Padding(2) };
+            treeWrap.Paint += (s, e) =>
+            {
+                e.Graphics.Clear(Theme.Sidebar);
+                if (!dropRoot) return;
+                var a = Theme.Accent;
+                using (var pen = new Pen(Color.FromArgb(120, a.R, a.G, a.B), 2f))
+                    e.Graphics.DrawRectangle(pen, 1, 1, treeWrap.Width - 3, treeWrap.Height - 3);
+            };
+            tree.Dock = DockStyle.Fill; treeWrap.Controls.Add(tree);
+            Sidebar.Controls.Add(treeWrap); Sidebar.Controls.Add(hits);
             Sidebar.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 6 });
             Sidebar.Controls.Add(boardBtn);
             Sidebar.Controls.Add(newBtn);
@@ -90,13 +101,27 @@ namespace Konbini.Notes
                 else if (e.KeyCode == Keys.Delete) { TrashNode(tree.SelectedNode); e.Handled = true; }
             };
             tree.ItemDrag += (s, e) => tree.DoDragDrop(e.Item, DragDropEffects.Move);
-            tree.DragOver += (s, e) => { e.Effect = e.Data.GetDataPresent(typeof(TreeNode)) ? DragDropEffects.Move : DragDropEffects.None; };
+            dropTimer.Tick += delegate { dropTimer.Stop(); if (dropNode != null && !dropNode.IsExpanded && dropNode.Nodes.Count > 0) { dropNode.Expand(); tree.Invalidate(); } };
+            tree.DragOver += (s, e) =>
+            {
+                var node = e.Data.GetData(typeof(TreeNode)) as TreeNode;
+                if (node == null) { e.Effect = DragDropEffects.None; SetDrop(null, false); return; }
+                var pt = tree.PointToClient(new Point(e.X, e.Y));
+                bool root; var f = DropFolder(pt, node, out root);
+                bool ok = root || f != null;
+                e.Effect = ok ? DragDropEffects.Move : DragDropEffects.None;
+                SetDrop(ok ? f : null, ok && root);
+                if (pt.Y < 24) tree.ScrollLines(false); else if (pt.Y > tree.ClientSize.Height - 24) tree.ScrollLines(true);
+            };
+            tree.DragLeave += delegate { SetDrop(null, false); };
             tree.DragDrop += (s, e) =>
             {
-                var node = (TreeNode)e.Data.GetData(typeof(TreeNode));
-                var target = tree.GetNodeAt(tree.PointToClient(new Point(e.X, e.Y)));
-                string folder = target == null ? "" : IsDir(target) ? Rel(target) : Path.GetDirectoryName(Rel(target));
-                if (node == null || target == node) return;
+                SetDrop(null, false);
+                var node = e.Data.GetData(typeof(TreeNode)) as TreeNode;
+                if (node == null) return;
+                bool root; var f = DropFolder(tree.PointToClient(new Point(e.X, e.Y)), node, out root);
+                if (!root && f == null) return;
+                string folder = root ? "" : Rel(f);
                 Try(() => { var moved = vault.Move(Rel(node), folder); if (!IsDir(node) && Rel(node) == current) current = moved; RefreshTree(); });
             };
             tree.DrawNode += DrawTreeNode;
@@ -367,6 +392,29 @@ namespace Konbini.Notes
         }
         bool selecting;
         TreeNode hoverNode;
+        TreeNode dropNode; bool dropRoot; Panel treeWrap;
+        readonly System.Windows.Forms.Timer dropTimer = new System.Windows.Forms.Timer { Interval = 700 };
+
+        // The folder a dragged node would land in: the folder under the cursor, a note's parent, or the vault root (root = true).
+        // Returns null with root = false when the drop is not allowed (into itself or its children).
+        TreeNode DropFolder(Point pt, TreeNode dragged, out bool root)
+        {
+            var target = tree.GetNodeAt(pt);
+            var f = target == null ? null : IsDir(target) ? target : target.Parent;
+            root = f == null;
+            if (f != null && IsDir(dragged))
+                for (var p = f; p != null; p = p.Parent) if (p == dragged) { root = false; return null; }
+            return f;
+        }
+
+        void SetDrop(TreeNode f, bool root)
+        {
+            if (f == dropNode && root == dropRoot) return;
+            dropNode = f; dropRoot = root;
+            dropTimer.Stop();
+            if (f != null && !f.IsExpanded && f.Nodes.Count > 0) dropTimer.Start();
+            tree.Invalidate(); if (treeWrap != null) treeWrap.Invalidate();
+        }
 
         /// <summary>Keeps the tree's selected row on the open note (also scrolls it into view). Public for tests.</summary>
         public void SelectCurrent()
@@ -412,7 +460,16 @@ namespace Konbini.Notes
             int y = n.Bounds.Y, h = tree.ItemHeight, w = tree.ClientSize.Width;
             var g = e.Graphics;
             using (var b = new SolidBrush(Theme.Sidebar)) g.FillRectangle(b, 0, y, w, h);
-            if (sel || hot)
+            if (n == dropNode)
+            {
+                var oldMode = g.SmoothingMode; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                var ac = Theme.Accent;
+                using (var path = RoundRect(new Rectangle(6, y + 1, Math.Max(8, w - 12), h - 2), 8))
+                using (var b = new SolidBrush(Color.FromArgb(70, ac.R, ac.G, ac.B)))
+                using (var pen = new Pen(ac, 1.5f)) { g.FillPath(b, path); g.DrawPath(pen, path); }
+                g.SmoothingMode = oldMode;
+            }
+            else if (sel || hot)
             {
                 var oldMode = g.SmoothingMode; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 Color a = Theme.Sidebar, s2 = Theme.SidebarSel;
@@ -560,7 +617,7 @@ namespace Konbini.Notes
         void RunSearch()
         {
             string q = search.Text.Trim();
-            if (q.Length == 0 || vault == null) { hits.Visible = false; tree.Visible = true; return; }
+            if (q.Length == 0 || vault == null) { hits.Visible = false; treeWrap.Visible = true; return; }
             int gen = ++searchGen; var v = vault;
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -575,7 +632,7 @@ namespace Konbini.Notes
                         hits.BeginUpdate(); hits.Items.Clear();
                         foreach (var h in found) hits.Items.Add(h);
                         hits.EndUpdate();
-                        tree.Visible = false; hits.Visible = true;
+                        treeWrap.Visible = false; hits.Visible = true;
                     });
                 }
                 catch (InvalidOperationException) { }
@@ -925,7 +982,7 @@ namespace Konbini.Notes
         public void Dispose()
         {
             Flush(); CleanTemp();
-            saveTimer.Dispose(); treeTimer.Dispose(); searchTimer.Dispose();
+            saveTimer.Dispose(); treeTimer.Dispose(); dropTimer.Dispose(); searchTimer.Dispose();
             if (vault != null) { vault.Dispose(); vault = null; }
             View.Dispose(); Sidebar.Dispose();
         }
@@ -966,5 +1023,6 @@ namespace Konbini.Notes
         public NoteTree() { DoubleBuffered = true; }
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); SendMessage(Handle, 0x112C /*TVM_SETEXTENDEDSTYLE*/, (IntPtr)0x4 /*TVS_EX_DOUBLEBUFFER*/, (IntPtr)0x4); }
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        public void ScrollLines(bool down) { SendMessage(Handle, 0x115 /*WM_VSCROLL*/, (IntPtr)(down ? 1 : 0), IntPtr.Zero); }
     }
 }
