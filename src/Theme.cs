@@ -32,12 +32,13 @@ namespace Konbini
                      (Settings.ThemeMode == Settings.ThemeSystem && SystemPrefersDark());
             if (IsDark)
             {
-                Bg = Color.FromArgb(17, 18, 21); Card = Color.FromArgb(26, 27, 31); Input = Color.FromArgb(35, 36, 41);
-                Border = Color.FromArgb(44, 46, 53); Hover = Color.FromArgb(45, 47, 54);
-                Text = Color.FromArgb(234, 235, 238); Muted = Color.FromArgb(140, 144, 154);
-                Selected = Color.FromArgb(28, 45, 79); SelectedText = Color.FromArgb(147, 197, 253);
-                Sidebar = Color.FromArgb(11, 12, 14); SidebarSel = Color.FromArgb(28, 30, 35); SidebarInput = Color.FromArgb(24, 25, 29);
-                SidebarText = Color.FromArgb(200, 203, 210); SidebarMuted = Color.FromArgb(105, 109, 120);
+                // Soft neutral greys (like Obsidian's default dark): lower contrast than near-black, easier on the eyes.
+                Bg = Color.FromArgb(30, 30, 30); Card = Color.FromArgb(36, 36, 36); Input = Color.FromArgb(45, 45, 45);
+                Border = Color.FromArgb(60, 60, 60); Hover = Color.FromArgb(52, 52, 52);
+                Text = Color.FromArgb(218, 218, 218); Muted = Color.FromArgb(150, 150, 150);
+                Selected = Color.FromArgb(40, 56, 84); SelectedText = Color.FromArgb(147, 197, 253);
+                Sidebar = Color.FromArgb(38, 38, 38); SidebarSel = Color.FromArgb(52, 52, 52); SidebarInput = Color.FromArgb(46, 46, 46);
+                SidebarText = Color.FromArgb(210, 210, 210); SidebarMuted = Color.FromArgb(138, 138, 138);
             }
             else
             {
