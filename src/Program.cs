@@ -139,6 +139,18 @@ namespace Konbini
             if (Settings.LastWorkspace == "notes" && Settings.IsEnabled(Settings.NotesName)) SwitchWorkspace(true);
         }
 
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (inNotes && notes != null && content.Controls.Count > 0 && content.Controls[0] == notes.View && notes.HandleKey(keyData)) return true;
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void UpdateTitle()
+        {
+            string cur = inNotes && notes != null ? notes.CurrentRel : null;
+            Text = cur != null ? System.IO.Path.GetFileNameWithoutExtension(cur) + " — Konbini" : "Konbini — Tool Library";
+        }
+
         /// <summary>Swaps the sidebar between Tools and Notes. Each keeps its own page: Tools returns to the last tool.</summary>
         private void SwitchWorkspace(bool toNotes)
         {
@@ -151,7 +163,7 @@ namespace Konbini
                 if (notes == null)
                 {
                     notes = new Notes.NotesWorkspace();
-                    notes.NoteOpened += delegate { if (inNotes && (content.Controls.Count == 0 || content.Controls[0] != notes.View)) { settingsBtn.BackColor = Theme.Sidebar; ShowPage(notes.View); } };
+                    notes.NoteOpened += delegate { UpdateTitle(); if (inNotes && (content.Controls.Count == 0 || content.Controls[0] != notes.View)) { settingsBtn.BackColor = Theme.Sidebar; ShowPage(notes.View); } };
                     sidebar.Controls.Add(notes.Sidebar);
                     sidebar.Controls.SetChildIndex(notes.Sidebar, 0);   // docked last, so it fills what's left
                     Theme.Apply(notes.View); notes.ApplyTheme();
@@ -176,6 +188,7 @@ namespace Konbini
             }
             sidebar.ResumeLayout(true);
             wsSwitch.NotesSelected = inNotes;
+            UpdateTitle();
             Settings.LastWorkspace = inNotes ? "notes" : "tools"; Settings.SaveQuietly();
         }
 

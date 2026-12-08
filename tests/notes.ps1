@@ -503,6 +503,20 @@ try {
     Check "toolbar B and I show active with no selection" ($ws.FormatActive('bold') -and $ws.FormatActive('italic') -and -not $ws.FormatActive('strike'))
     $ed.ToggleBold()
     Check "toolbar B goes inactive when toggled off" (-not $ws.FormatActive('bold') -and $ws.FormatActive('italic'))
+    $dash = [string][char]0x2014; $mid = [string][char]0xB7
+    Pump 500
+    Check "word count shows words and characters" ($ws.WordCountText -eq "1 word $mid 5 characters")
+    Check "window title shows the note name" ($form.Text -eq "Alpha 2 $dash Konbini")
+    $ws.GetType().GetMethod('SetVault', $NI).Invoke($ws, @([string]$root)) | Out-Null; Pump 200
+    Check "last open note is restored after re-setting the vault" ($ws.CurrentRel -eq 'Alpha 2.md' -and (Test-Path "$root\.konbini\state.txt"))
+    $QS = $asm.GetType('Konbini.Notes.QuickSwitcher')
+    $fl = $QS.GetMethod('Filter').Invoke($null, @([string[]]@('Alpha.md', 'Beta plan.md', 'sub\Gamma.md'), 'bp'))
+    Check "quick switcher fuzzy-matches" (@($fl).Count -eq 1 -and $fl[0] -eq 'Beta plan.md')
+    $fl = $QS.GetMethod('Filter').Invoke($null, @([string[]]@('Alpha.md', 'Beta plan.md', 'sub\Gamma.md'), 'amm'))
+    Check "quick switcher substring-matches in subfolders" (@($fl).Count -eq 1 -and $fl[0] -eq 'sub\Gamma.md')
+    $form.GetType().GetMethod('SwitchWorkspace', $NI).Invoke($form, @($false)) | Out-Null; Pump 200
+    Check "title returns to Tool Library in Tools" ($form.Text -eq "Konbini $dash Tool Library")
+    $form.GetType().GetMethod('SwitchWorkspace', $NI).Invoke($form, @($true)) | Out-Null; Pump 200
     $SettingsT.GetMethod('SetEnabled', [type[]]@([string], [bool])).Invoke($null, @('Notes workspace', $false)); $SettingsT.GetMethod('Save').Invoke($null, $null); Pump 300
     Check "turning Notes off frees it and returns to Tools" (-not $sw.Visible -and $form.GetType().GetField('notes', $NI).GetValue($form) -eq $null -and -not $form.GetType().GetField('inNotes', $NI).GetValue($form))
     $form.Close(); Pump 200

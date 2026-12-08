@@ -32,6 +32,8 @@ namespace Konbini.Notes
         readonly Button boardBtn;
         readonly BlockPane pane;
         string exportTemp;
+        readonly Label wordLbl;
+        readonly System.Windows.Forms.Timer wordTimer = new System.Windows.Forms.Timer { Interval = 300 };
         readonly System.Windows.Forms.Timer saveTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         readonly System.Windows.Forms.Timer treeTimer = new System.Windows.Forms.Timer { Interval = 400 };
         readonly System.Windows.Forms.Timer searchTimer = new System.Windows.Forms.Timer { Interval = 250 };
@@ -55,6 +57,12 @@ namespace Konbini.Notes
             searchWrap = new Panel { Dock = DockStyle.Top, Height = 30, Padding = new Padding(8, 7, 8, 4) };
             searchWrap.Controls.Add(search);
             Ui.Cue(search, "Search notes…");
+            // The native cue banner doesn't show with our themed borderless box, so draw our own placeholder.
+            var cue = new Label { Text = "Search notes…", AutoSize = true, Location = new Point(1, 0), Tag = "muted", Cursor = Cursors.IBeam };
+            cue.Click += delegate { search.Focus(); };
+            search.Controls.Add(cue);
+            search.TextChanged += delegate { cue.Visible = search.TextLength == 0; };
+            search.SizeChanged += delegate { cue.Top = Math.Max(0, (search.ClientSize.Height - cue.Height) / 2); };
             newBtn = new Button { Text = "+  New note", Dock = DockStyle.Top, Height = 32, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand };
             newBtn.FlatAppearance.BorderSize = 0;
             newBtn.Click += delegate { NewNote(SelectedFolder()); };
@@ -118,7 +126,9 @@ namespace Konbini.Notes
             backlinks = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = true, Padding = new Padding(0, 6, 0, 0) };
             emptyLbl = Theme.MutedLabel(""); emptyLbl.Dock = DockStyle.Fill; emptyLbl.AutoSize = false; emptyLbl.TextAlign = ContentAlignment.MiddleCenter;
             pane = new BlockPane();
-            page.Controls.Add(editor); page.Controls.Add(pane); page.Controls.Add(emptyLbl); page.Controls.Add(backlinks); page.Controls.Add(toolbar); page.Controls.Add(savedLbl); page.Controls.Add(titleLbl);
+            wordLbl = Theme.MutedLabel(""); wordLbl.Dock = DockStyle.Bottom; wordLbl.AutoSize = false; wordLbl.Height = 22; wordLbl.TextAlign = ContentAlignment.MiddleRight;
+            wordTimer.Tick += delegate { wordTimer.Stop(); UpdateWords(); };
+            page.Controls.Add(editor); page.Controls.Add(pane); page.Controls.Add(emptyLbl); page.Controls.Add(backlinks); page.Controls.Add(wordLbl); page.Controls.Add(toolbar); page.Controls.Add(savedLbl); page.Controls.Add(titleLbl);
 
             kindBox = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Margin = new Padding(0, 3, 8, 2) };
             kindBox.Items.AddRange(KindNames); kindBox.SelectedIndex = 0;
@@ -142,7 +152,7 @@ namespace Konbini.Notes
             var exportBtn = Tool("Export ▾", "Save this note as a web page, or open it in your browser", null, FontStyle.Regular);
             exportBtn.Click += delegate { ExportMenu().Show(exportBtn, new Point(0, exportBtn.Height)); };
 
-            editor.Changed += delegate { dirty = true; savedLbl.Text = "Editing…"; saveTimer.Stop(); saveTimer.Start(); };
+            editor.Changed += delegate { wordTimer.Stop(); wordTimer.Start(); dirty = true; savedLbl.Text = "Editing…"; saveTimer.Stop(); saveTimer.Start(); };
             editor.SelectionChanged += delegate { SyncKind(); SyncFormatButtons(); pane.Sync(editor.SelectedHtmlData); };
             editor.ImagePath = delegate(string rel) { try { return vault == null ? null : vault.Full(rel); } catch (Exception) { return null; } };
             editor.MyBlocks = delegate { return BlockLibrary.List(vault); };
@@ -234,7 +244,8 @@ namespace Konbini.Notes
             ShowEmpty();
             if (vault != null)
             {
-                var first = vault.Notes().OrderBy(n => n.Contains("\\") ? 1 : 0).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+                string last = ReadLastNote();
+                var first = last ?? vault.Notes().OrderBy(n => n.Contains("\\") ? 1 : 0).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
                 if (first != null) Open(first);
             }
         }
@@ -549,6 +560,8 @@ namespace Konbini.Notes
             current = rel;
             editor.Document = MarkdownIO.Parse(text);
             dirty = false;
+            WriteLastNote(rel);
+            UpdateWords();
             ShowEmpty();
             savedLbl.Text = Path.GetDirectoryName(rel) ?? "";
             SelectCurrent();
@@ -557,6 +570,67 @@ namespace Konbini.Notes
             pane.Sync(editor.SelectedHtmlData);
             Raise();
             editor.Focus();
+        }
+
+        string StatePath() { return Path.Combine(vault.Root, ".konbini", "state.txt"); }
+
+        string ReadLastNote()
+        {
+            try
+            {
+                var p = StatePath();
+                if (!File.Exists(p)) return null;
+                var rel = File.ReadAllText(p).Trim();
+                if (rel.Length == 0) return null;
+                return vault.Notes().FirstOrDefault(n => n.Equals(rel, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception) { return null; }
+        }
+
+        void WriteLastNote(string rel)
+        {
+            try { var p = StatePath(); Directory.CreateDirectory(Path.GetDirectoryName(p)); File.WriteAllText(p, rel); }
+            catch (Exception) { }
+        }
+
+        /// <summary>Word and character count of the open note, e.g. "12 words · 70 characters".</summary>
+        public string WordCountText { get { return wordLbl.Text; } }
+
+        void UpdateWords()
+        {
+            if (current == null) { wordLbl.Text = ""; return; }
+            var t = editor.Document.PlainText();
+            int words = 0; bool inWord = false;
+            foreach (char c in t) { if (char.IsWhiteSpace(c)) inWord = false; else if (!inWord) { inWord = true; words++; } }
+            int chars = t.Replace("\n", "").Length;
+            wordLbl.Text = words + (words == 1 ? " word" : " words") + " · " + chars + (chars == 1 ? " character" : " characters");
+        }
+
+        /// <summary>Notes shortcuts (Ctrl+N, Ctrl+Shift+N, Ctrl+F, Ctrl+S, Ctrl+O); the shell calls this only while the Notes page is shown.</summary>
+        public bool HandleKey(Keys k)
+        {
+            if (vault == null) return false;
+            switch (k)
+            {
+                case Keys.Control | Keys.N: NewNote(SelectedFolder()); return true;
+                case Keys.Control | Keys.Shift | Keys.N: NewBoard(SelectedFolder()); return true;
+                case Keys.Control | Keys.F: search.Focus(); search.SelectAll(); return true;
+                case Keys.Control | Keys.S: Flush(); return true;
+                case Keys.Control | Keys.O: ShowSwitcher(); return true;
+            }
+            return false;
+        }
+
+        public void ShowSwitcher()
+        {
+            if (vault == null) return;
+            var owner = Sidebar.FindForm();
+            using (var q = new QuickSwitcher(vault.Notes()))
+            {
+                Theme.Apply(q);
+                if (owner != null) q.Location = new Point(owner.Left + (owner.Width - q.Width) / 2, owner.Top + 110);
+                if (q.ShowDialog(owner) == DialogResult.OK && q.Chosen != null) Open(q.Chosen);
+            }
         }
 
         void Raise() { var h = NoteOpened; if (h != null) h(this, EventArgs.Empty); }
