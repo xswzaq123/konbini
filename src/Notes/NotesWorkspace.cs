@@ -30,6 +30,8 @@ namespace Konbini.Notes
         readonly FlowLayoutPanel toolbar, backlinks;
         readonly FlatCombo kindBox;
         readonly Button boardBtn;
+        readonly BlockPane pane;
+        string exportTemp;
         readonly System.Windows.Forms.Timer saveTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         readonly System.Windows.Forms.Timer treeTimer = new System.Windows.Forms.Timer { Interval = 400 };
         readonly System.Windows.Forms.Timer searchTimer = new System.Windows.Forms.Timer { Interval = 250 };
@@ -112,7 +114,8 @@ namespace Konbini.Notes
             savedLbl = Theme.MutedLabel(""); savedLbl.Dock = DockStyle.Top; savedLbl.AutoSize = false; savedLbl.Height = 20;
             backlinks = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = true, Padding = new Padding(0, 6, 0, 0) };
             emptyLbl = Theme.MutedLabel(""); emptyLbl.Dock = DockStyle.Fill; emptyLbl.AutoSize = false; emptyLbl.TextAlign = ContentAlignment.MiddleCenter;
-            page.Controls.Add(editor); page.Controls.Add(emptyLbl); page.Controls.Add(backlinks); page.Controls.Add(toolbar); page.Controls.Add(savedLbl); page.Controls.Add(titleLbl);
+            pane = new BlockPane();
+            page.Controls.Add(editor); page.Controls.Add(pane); page.Controls.Add(emptyLbl); page.Controls.Add(backlinks); page.Controls.Add(toolbar); page.Controls.Add(savedLbl); page.Controls.Add(titleLbl);
 
             kindBox = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Margin = new Padding(0, 3, 8, 2) };
             kindBox.Items.AddRange(KindNames); kindBox.SelectedIndex = 0;
@@ -128,13 +131,25 @@ namespace Konbini.Notes
             markBtn.Click += delegate { ColourMenu(true).Show(markBtn, new Point(0, markBtn.Height)); };
             Tool("Drawing", "Insert a drawing (or type / on an empty line)", editor.InsertDrawing, FontStyle.Regular);
             Tool("Board", "Insert a kanban board (or type / on an empty line)", editor.InsertBoard, FontStyle.Regular);
+            Tool("Blocks", "Insert a ready-made block: banner, callout, cards, pricing… (or type / on an empty line)", ShowGallery, FontStyle.Regular);
             Tool("Link", "Link to a web page or another note", AskLink, FontStyle.Regular);
             Tool("Clear", "Remove formatting from the selection", editor.ClearFormatting, FontStyle.Regular);
             var styleBtn = Tool("Note style ▾", "Font, size and colours of the whole note", null, FontStyle.Regular);
             styleBtn.Click += delegate { StyleMenu().Show(styleBtn, new Point(0, styleBtn.Height)); };
+            var exportBtn = Tool("Export ▾", "Save this note as a web page, or open it in your browser", null, FontStyle.Regular);
+            exportBtn.Click += delegate { ExportMenu().Show(exportBtn, new Point(0, exportBtn.Height)); };
 
             editor.Changed += delegate { dirty = true; savedLbl.Text = "Editing…"; saveTimer.Stop(); saveTimer.Start(); };
-            editor.SelectionChanged += delegate { SyncKind(); };
+            editor.SelectionChanged += delegate { SyncKind(); pane.Sync(editor.SelectedHtmlData); };
+            editor.ImagePath = delegate(string rel) { try { return vault == null ? null : vault.Full(rel); } catch (Exception) { return null; } };
+            editor.MyBlocks = delegate { return BlockLibrary.List(vault); };
+            editor.BlockGalleryRequested += ShowGallery;
+            pane.PickColour = PickColour;
+            pane.ImportImage = ImportImage;
+            pane.Changed += delegate(BlockData d, string key) { int i = editor.SelectedHtmlIndex; if (i >= 0) editor.UpdateHtml(i, d, key); };
+            pane.Duplicate += delegate { int i = editor.SelectedHtmlIndex; if (i >= 0) editor.DuplicateBlock(i); };
+            pane.Delete += delegate { int i = editor.SelectedHtmlIndex; if (i >= 0) editor.DeleteBlock(i); editor.Focus(); };
+            pane.SaveAsMine += SaveMine;
             editor.LinkClicked += OpenLink;
             saveTimer.Tick += delegate { saveTimer.Stop(); Flush(); };
 
@@ -441,6 +456,7 @@ namespace Konbini.Notes
             if (node != null && tree.SelectedNode != node) { selecting = true; try { tree.SelectedNode = node; } finally { selecting = false; } }
             LoadBacklinks();
             SyncKind();
+            pane.Sync(editor.SelectedHtmlData);
             Raise();
             editor.Focus();
         }
@@ -597,9 +613,93 @@ namespace Konbini.Notes
             return m;
         }
 
+        // ================= blocks and export =================
+
+        string ImportImage(string path)
+        {
+            if (vault == null) return null;
+            string err; var rel = BlockLibrary.ImportImage(vault, path, out err);
+            if (rel == null) MessageBox.Show(Sidebar.FindForm(), err ?? "Couldn't add that picture.", "Notes", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return rel;
+        }
+
+        void ShowGallery()
+        {
+            if (vault == null || current == null) return;
+            using (var g = new BlockGallery(editor.NoteText, editor.NotePage, editor.BlockAccent, editor.NoteFont, editor.NoteSize, editor.BlockImage, BlockLibrary.List(vault)))
+            {
+                g.DeleteMine = delegate(string n) { BlockLibrary.Delete(vault, n); };
+                if (g.ShowDialog(Sidebar.FindForm()) == DialogResult.OK && g.Chosen != null) editor.InsertHtml(g.Chosen);
+            }
+            editor.Focus();
+        }
+
+        void SaveMine()
+        {
+            var d = editor.SelectedHtmlData; if (d == null || vault == null) return;
+            var name = Prompt.Ask(Sidebar.FindForm(), "Save as my block", "Name:", d.T.Name);
+            if (name == null) return;
+            try { var n = BlockLibrary.Save(vault, name, d); savedLbl.Text = "Saved \"" + n + "\" in My blocks."; }
+            catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; MessageBox.Show(Sidebar.FindForm(), "Couldn't save the block: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        }
+
+        ContextMenuStrip ExportMenu()
+        {
+            var m = Theme.Menu();
+            m.Items.Add("Export HTML…", null, delegate { ExportHtml(); });
+            m.Items.Add("Open in browser", null, delegate { OpenInBrowser(); });
+            return m;
+        }
+
+        /// <summary>The open note as a self-contained HTML page.</summary>
+        public string BuildHtml()
+        {
+            Func<string, string> img = delegate(string rel) { try { return vault.Full(rel); } catch (Exception) { return null; } };
+            Func<string, string> link = delegate(string name)
+            {
+                var r = vault.Resolve(name);
+                return r == null ? null : Uri.EscapeDataString(Path.GetFileNameWithoutExtension(r)) + ".html";
+            };
+            return HtmlExport.Build(editor.Document, Path.GetFileNameWithoutExtension(current), img, link);
+        }
+
+        void ExportHtml()
+        {
+            if (vault == null || current == null) return;
+            using (var d = new SaveFileDialog { Filter = "Web page (*.html)|*.html", FileName = HtmlExport.FileName(current), OverwritePrompt = true, Title = "Export as HTML" })
+            {
+                if (d.ShowDialog(Sidebar.FindForm()) != DialogResult.OK) return;
+                try { File.WriteAllText(d.FileName, BuildHtml(), new System.Text.UTF8Encoding(false)); savedLbl.Text = "Exported " + Path.GetFileName(d.FileName); }
+                catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; MessageBox.Show(Sidebar.FindForm(), "Couldn't write that file: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            }
+        }
+
+        /// <summary>Writes the page into a Konbini temp folder (removed on exit) and returns its path.</summary>
+        public string WriteTempHtml()
+        {
+            if (exportTemp == null)
+            {
+                exportTemp = Path.Combine(Path.GetTempPath(), "Konbini-notes-" + Process.GetCurrentProcess().Id);
+                AppDomain.CurrentDomain.ProcessExit += delegate { CleanTemp(); };
+            }
+            Directory.CreateDirectory(exportTemp);
+            var file = Path.Combine(exportTemp, HtmlExport.FileName(current));
+            File.WriteAllText(file, BuildHtml(), new System.Text.UTF8Encoding(false));
+            return file;
+        }
+
+        void CleanTemp() { try { if (exportTemp != null && Directory.Exists(exportTemp)) Directory.Delete(exportTemp, true); } catch (Exception) { } }
+
+        void OpenInBrowser()
+        {
+            if (vault == null || current == null) return;
+            try { Process.Start(new ProcessStartInfo(WriteTempHtml()) { UseShellExecute = true }); }
+            catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)) throw; MessageBox.Show(Sidebar.FindForm(), "Couldn't open the page: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        }
+
         public void Dispose()
         {
-            Flush();
+            Flush(); CleanTemp();
             saveTimer.Dispose(); treeTimer.Dispose(); searchTimer.Dispose();
             if (vault != null) { vault.Dispose(); vault = null; }
             View.Dispose(); Sidebar.Dispose();

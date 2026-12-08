@@ -57,12 +57,28 @@ namespace Konbini.Notes
         static readonly Regex BulletRx = new Regex(@"^(\s*)[-*+]\s+(\[( |x|X)\]\s+)?(.*)$");
         static readonly Regex NumberRx = new Regex(@"^(\s*)\d{1,9}[.)]\s+(.*)$");
         static readonly Regex ImageRx = new Regex(@"^!\[[^\]]*\]\(assets/[^)\r\n]+\.svg\)\s*$");
-        static readonly Regex FenceRx = new Regex(@"^(\s*)(```+|~~~+)\s*(.*)$");
+        static readonly Regex BlockOpenRx = new Regex(@"^<!-- konbini-block (\{.*\}) -->\s*$");
+        const string BlockClose = "<!-- /konbini-block -->";
+        static readonly Regex FenceRx =new Regex(@"^(\s*)(```+|~~~+)\s*(.*)$");
 
         static Block ReadBlock(List<string> lines, ref int i)
         {
             string line = lines[i];
             if (line.Trim() == "") { i++; return null; }
+
+            // building blocks: <!-- konbini-block {json} --> , the generated HTML, <!-- /konbini-block -->. Anything that doesn't read cleanly falls through to Raw.
+            var bm0 = BlockOpenRx.Match(line);
+            if (bm0.Success)
+            {
+                int j = i + 1;
+                while (j < lines.Count && lines[j].Trim() != BlockClose) j++;
+                if (j < lines.Count && BlockData.Parse(bm0.Groups[1].Value) != null)
+                {
+                    var hb = new Block { Kind = BlockKind.Html, Lang = "konbini-block", Data = bm0.Groups[1].Value, HtmlText = string.Join("\n", lines.GetRange(i + 1, j - i - 1)) };
+                    i = j + 1;
+                    return hb;
+                }
+            }
 
             var fm = FenceRx.Match(line);
             if (fm.Success)
@@ -321,6 +337,7 @@ namespace Konbini.Notes
                 // a block before this one written verbatim may not end with a newline (last block of the old file)
                 if (sb.Length > 0 && sb[sb.Length - 1] != '\n') sb.Append("\n\n");
                 else if (i == 0 && sb.Length > 0 && !sb.ToString().EndsWith("\n\n")) sb.Append("\n");   // a gap after the front matter
+                else if (i > 0 && doc.Blocks[i - 1].Source != null && sb.Length > 1 && sb[sb.Length - 2] != '\n' && !(b.IsList && doc.Blocks[i - 1].IsList)) sb.Append("\n");   // the old last block had no blank line after it
                 sb.Append(BlockMarkdown(b, number));
                 var next = i + 1 < doc.Blocks.Count ? doc.Blocks[i + 1] : null;
                 // list items stay together; everything else gets a blank line after it
@@ -362,6 +379,8 @@ namespace Konbini.Notes
                     return "```konbini-drawing\n" + b.Data + "\n```" + (b.Image != null ? "\n" + b.Image : "");
                 case BlockKind.Kanban:
                     return "```konbini-kanban\n" + b.Data + "\n```";
+                case BlockKind.Html:
+                    return "<!-- konbini-block " + b.Data + " -->\n" + (b.HtmlText ?? "") + "\n" + BlockClose;
                 case BlockKind.Raw:
                     return b.Lang.Length > 0 ? "```" + b.Lang + "\n" + b.Text + "\n```" : b.Text;
                 default: return InlineMarkdown(b);

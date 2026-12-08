@@ -70,7 +70,7 @@ namespace Konbini.Notes
                 doc = value ?? new NoteDoc();
                 if (doc.Blocks.Count == 0) doc.Blocks.Add(Block.Of(BlockKind.Paragraph, ""));
                 canvas = null; KanbanCloseEditor(false); KanbanCancelDrag();
-                layouts.Clear(); undo.Clear(); redo.Clear(); lastEditKind = null;
+                layouts.Clear(); undo.Clear(); redo.Clear(); lastEditKind = null; BlocksReset();
                 caret = anchor = new DocPos(0, 0); typing = null;
                 ClearFonts();
                 Relayout(); AutoScrollPosition = Point.Empty;
@@ -221,6 +221,12 @@ namespace Konbini.Notes
                 L.Kan = BuildKanban(b, width);
                 L.Lines.Add(new Line { Start = 0, End = 0, Y = 0, H = L.Kan.Height, Ascent = 0 });
                 L.Height = L.Kan.Height;
+            }
+            else if (b.Kind == BlockKind.Html)
+            {
+                int hh = HtmlLay(b, width).Height;
+                L.Lines.Add(new Line { Start = 0, End = 0, Y = 0, H = hh, Ascent = 0 });
+                L.Height = hh;
             }
             else if (b.Kind == BlockKind.Divider)
             {
@@ -427,6 +433,13 @@ namespace Konbini.Notes
                         using (var sb = new SolidBrush(Color.FromArgb(70, selColor))) g.FillRectangle(sb, x0, top, TextWidth, bl.Height);
                     continue;
                 }
+                if (b.Kind == BlockKind.Html)
+                {
+                    PaintHtml(g, b, new Rectangle(x0, top, TextWidth, bl.Height), i == caret.Block && !HasSelection);
+                    if (HasSelection && i >= sel0.Block && i <= sel1.Block && !(i == sel1.Block && sel1.Offset == 0 && sel0.Block != sel1.Block))
+                        using (var sb = new SolidBrush(Color.FromArgb(70, selColor))) g.FillRectangle(sb, x0, top, TextWidth, bl.Height);
+                    continue;
+                }
                 // block decorations
                 if (b.Kind == BlockKind.Divider)
                 {
@@ -527,6 +540,7 @@ namespace Konbini.Notes
                 var bl = L(caret.Block);
                 using (var p = new Pen(AccentColor, 2)) g.DrawLine(p, x0, bl.Top + sy + bl.Height / 2 + 3, x0 + 40, bl.Top + sy + bl.Height / 2 + 3);
             }
+            PaintBlockExtras(g);
         }
 
         int LineContentHeight(Line ln)
@@ -1094,7 +1108,7 @@ namespace Konbini.Notes
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            if (DrawKeyDown(e) || KanbanKeyDown(e)) { e.Handled = true; e.SuppressKeyPress = true; return; }
+            if (DrawKeyDown(e) || KanbanKeyDown(e) || BlocksKeyDown(e)) { e.Handled = true; e.SuppressKeyPress = true; return; }
             bool ctrl = e.Control, shift = e.Shift;
             bool handled = true;
             switch (e.KeyCode)
@@ -1231,7 +1245,7 @@ namespace Konbini.Notes
             base.OnMouseDown(e);
             Focus();
             if (e.Button != MouseButtons.Left) return;
-            if (DrawMouseDown(e) || KanbanMouseDown(e)) return;
+            if (DrawMouseDown(e) || KanbanMouseDown(e) || BlocksMouseDown(e)) return;
             // to-do box
             int bi = BlockAtY(e.Y);
             if (bi >= 0 && doc.Blocks[bi].Kind == BlockKind.Todo)
@@ -1279,7 +1293,7 @@ namespace Konbini.Notes
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (DrawMouseMove(e) || KanbanMouseMove(e)) return;
+            if (DrawMouseMove(e) || KanbanMouseMove(e) || BlocksMouseMove(e)) return;
             if (dragging && e.Button == MouseButtons.Left)
             {
                 var p = HitTest(e.Location);
@@ -1294,7 +1308,8 @@ namespace Konbini.Notes
             Cursor = box || (link != null && (link.StartsWith("[[") || ModifierKeys == Keys.Control)) ? Cursors.Hand : Cursors.IBeam;
         }
 
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); dragging = false; DrawMouseUp(e); KanbanMouseUp(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); dragging = false; DrawMouseUp(e); KanbanMouseUp(e); BlocksMouseUp(e); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); BlocksMouseLeave(); }
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
@@ -1330,7 +1345,7 @@ namespace Konbini.Notes
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { blink.Dispose(); ClearFonts(); DisposeDrawing(); DisposeKanban(); }
+            if (disposing) { blink.Dispose(); ClearFonts(); DisposeDrawing(); DisposeKanban(); DisposeBlocks(); }
             base.Dispose(disposing);
         }
     }

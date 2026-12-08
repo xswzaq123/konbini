@@ -1,4 +1,4 @@
-# Notes workspace: Markdown round-trip, editor typing and undo, vault file operations, search/backlinks,
+﻿# Notes workspace: Markdown round-trip, editor typing and undo, vault file operations, search/backlinks,
 # and turning the workspace on and off. Uses a temp vault; the real settings file is backed up and restored.
 param([string]$shots = '')
 $ErrorActionPreference = 'Stop'
@@ -331,6 +331,106 @@ try {
   Check "note saved to the vault with its drawing" ((Get-Content "$root\My note.md" -Raw) -match 'konbini-drawing' -and -not (Get-ChildItem $root -Recurse -Filter '*.konbini-tmp'))
   $threw = $false; try { $vault.Full('assets\..\..\x.svg') } catch { $threw = $true }
   Check "asset paths outside the vault are refused" $threw
+  # ---------- building blocks and HTML export ----------
+  $BD = $asm.GetType('Konbini.Notes.BlockData'); $BT = $asm.GetType('Konbini.Notes.BlockTypes'); $BH = $asm.GetType('Konbini.Notes.BlockHtml')
+  $HE = $asm.GetType('Konbini.Notes.HtmlExport'); $BL = $asm.GetType('Konbini.Notes.BlockLibrary'); $BLK = $asm.GetType('Konbini.Notes.Block')
+  $acc = [Drawing.Color]::FromArgb(37, 99, 235)
+  function NB($id) { $BD.GetMethod('New').Invoke($null, @($BT::Find($id))) }
+  Check "15 block types registered" (@($BT::All).Count -eq 15)
+  $d = (NB 'callout'); $d.P['title'] = 'T1'; $d.P['text'] = 'Hello <script>alert(1)</script> & "more"'
+  $html = $BH::Generate($d, $acc)
+  Check "user text is HTML-escaped" ($html -notmatch '<script' -and $html -match '&lt;script&gt;' -and $html -match '&amp;')
+  $blk = $BLK::NewHtml($d, $html)
+  Check "block JSON can't close the comment" ($blk.Data -notmatch '<|>|-->')
+  $doc = $MD::Parse("Intro`n"); $doc.Blocks.Add($blk)
+  $mdt = $MD::Write($doc)
+  Check "block is written as comment + html + closing comment" ($mdt -match '(?s)<!-- konbini-block \{.*\} -->\n<div.*\n<!-- /konbini-block -->\n$')
+  $re = $MD::Parse($mdt)
+  Check "html block parses as one atom block" ($re.Blocks.Count -eq 2 -and $re.Blocks[1].Kind.ToString() -eq 'Html' -and $re.Blocks[1].GetHtml().Str('title') -eq 'T1')
+  Check "unedited block round-trips byte for byte" ($MD::Write($re) -eq $mdt)
+  $hand = $mdt.Replace('</div>', '</div><!--x-->')
+  Check "hand-edited html in an untouched block is kept" ($MD::Write($MD::Parse($hand)) -eq $hand)
+  $d2 = $re.Blocks[1].GetHtml(); $d2.P['title'] = 'Changed title'; $re.Blocks[1].SetHtml($d2, $BH::Generate($d2, $acc))
+  $mdt2 = $MD::Write($re)
+  Check "edited block regenerates its html and json" ($mdt2 -match 'Changed title' -and $mdt2 -notmatch 'T1' -and $MD::Parse($mdt2).Blocks[1].GetHtml().Str('title') -eq 'Changed title')
+  $bad1 = "<!-- konbini-block {not json} -->`n<div>x</div>`n<!-- /konbini-block -->`n"
+  $bad2 = "<!-- konbini-block {`"type`":`"zzz`",`"props`":{}} -->`n<div>x</div>`n<!-- /konbini-block -->`n"
+  Check "corrupt or unknown blocks stay raw and keep their text" ($MD::Parse($bad1).Blocks[0].Kind.ToString() -eq 'Raw' -and $MD::Write($MD::Parse($bad1)) -eq $bad1 -and $MD::Parse($bad2).Blocks[0].Kind.ToString() -eq 'Raw' -and $MD::Write($MD::Parse($bad2)) -eq $bad2)
+  $btn = (NB 'button'); $btn.P['link'] = 'javascript:alert(1)'
+  Check "unsafe href is dropped" ($BH::Generate($btn, $acc) -notmatch 'javascript')
+  $btn.P['link'] = 'https://example.com/a'
+  Check "https href is kept" ($BH::Generate($btn, $acc) -match 'href="https://example\.com/a"')
+  $im = (NB 'image'); $im.P['src'] = '..\..\secret.png'
+  Check "image outside the vault is refused" ($BH::Generate($im, $acc) -notmatch 'secret')
+  Check "every type builds html with no script or external resource" (-not (@($BT::All) | Where-Object { $h = $BH::Generate($BD.GetMethod('New').Invoke($null, @($_.psobject.BaseObject)), $acc); $h -match '<script|src="http|url\(http|<link ' }))
+
+  # picture import copies into assets\ with a unique name
+  $png = Join-Path $root 'pic.png'; $pb = New-Object Drawing.Bitmap 40, 30; $pg = [Drawing.Graphics]::FromImage($pb); $pg.Clear([Drawing.Color]::Tomato); $pg.Dispose(); $pb.Save($png, [Drawing.Imaging.ImageFormat]::Png); $pb.Dispose()
+  $err = $null; $rel1 = $BL::ImportImage($vault, $png, [ref]$err); $rel2 = $BL::ImportImage($vault, $png, [ref]$err)
+  Check "image is copied into assets" ($rel1 -eq 'assets/pic.png' -and (Test-Path "$root\assets\pic.png") -and (Test-Path $png))
+  Check "second import gets a unique name" ($rel2 -eq 'assets/pic 2.png' -and (Test-Path "$root\assets\pic 2.png"))
+  $txt = Join-Path $root 'x.txt'; 'hi' | Set-Content $txt; $err = $null
+  Check "non-pictures are refused" ($null -eq $BL::ImportImage($vault, $txt, [ref]$err) -and $err)
+
+  # my blocks
+  $nm = $BL::Save($vault, 'My callout', $d); $nm2 = $BL::Save($vault, 'My callout', $d)
+  $mine = $BL::List($vault)
+  Check "my blocks save and load" ($nm -eq 'My callout' -and $nm2 -eq 'My callout 2' -and @($mine).Count -eq 2 -and $mine[0].Value.Str('title') -eq 'T1' -and (Test-Path "$root\.konbini\blocks\My callout.json"))
+  $BL::Delete($vault, 'My callout 2')
+  Check "my block can be deleted" (@($BL::List($vault)).Count -eq 1)
+
+  # editor: insert, edit, move (one undo step each)
+  $f = New-Object Windows.Forms.Form; $f.Size = '960,640'
+  $v = [Activator]::CreateInstance($asm.GetType('Konbini.Notes.DocView')); $v.Dock = 'Fill'; $f.Controls.Add($v); $f.Show(); Pump 200
+  $v.Document = $MD::Parse("A`n`nB`n`nC`n")
+  Check "move a block down" ($v.MoveBlock(0, 2) -and $MD::Write($v.Document) -eq "B`n`nC`n`nA`n")
+  $v.Undo(); Check "block move is one undo step" ($MD::Write($v.Document) -eq "A`n`nB`n`nC`n")
+  $v.Redo(); $v.Undo()
+  $v.Document = $MD::Parse("Top`n`n"); $v.InsertHtml((NB 'banner'))
+  Check "InsertHtml adds a selectable block" ($v.SelectedHtmlIndex -ge 0 -and $MD::Write($v.Document) -match 'konbini-block' -and $v.SelectedHtmlData.Type -eq 'banner')
+  $i = $v.SelectedHtmlIndex; $nd = $v.SelectedHtmlData; $nd.P['title'] = 'Edited'; $v.UpdateHtml($i, $nd, $null)
+  Check "UpdateHtml changes the block" ($MD::Write($v.Document) -match 'Edited')
+  $v.Undo(); Check "block edit is one undo step" ($MD::Write($v.Document) -notmatch 'Edited' -and $MD::Write($v.Document) -match 'Welcome')
+  $v.MoveBlock($i, 0); $first = $v.Document.Blocks[0].Kind.ToString(); $v.Undo()
+  Check "html block moves like any block" ($first -eq 'Html' -and $v.Document.Blocks[0].Kind.ToString() -ne 'Html')
+  $v.DuplicateBlock($i); Check "duplicate block" (@($v.Document.Blocks | Where-Object { $_.Kind.ToString() -eq 'Html' }).Count -eq 2)
+  $v.DeleteBlock($i); Check "delete block" (@($v.Document.Blocks | Where-Object { $_.Kind.ToString() -eq 'Html' }).Count -eq 1)
+  $f.Close()
+
+  # properties pane
+  $pf = New-Object Windows.Forms.Form; $pf.Size = '400,700'
+  $pane = [Activator]::CreateInstance($asm.GetType('Konbini.Notes.BlockPane')); $pf.Controls.Add($pane); $pf.Show(); Pump 200
+  $global:paneEvents = 0
+  $null = Register-ObjectEvent -InputObject $pane -EventName Changed -Action { $global:paneEvents++ } -SourceIdentifier paneChanged
+  $pane.Sync((NB 'cardgrid')); Pump 200
+  function Find-All($c, $type) { foreach ($k in $c.Controls) { if ($k -is $type) { $k }; Find-All $k $type } }
+  $tbs = @(Find-All $pane ([Windows.Forms.TextBox]))
+  Check "pane builds fields from the schema (text boxes, list items)" ($pane.Visible -and $tbs.Count -ge 6)
+  ($tbs | Where-Object { $_.Text -eq 'First' } | Select-Object -First 1).Text = 'Typed in the pane'; Pump 100
+  Check "editing a field raises Changed with the new data" ($global:paneEvents -ge 1 -and $pane.Data.Items('items')[0]['title'] -eq 'Typed in the pane')
+  $pane.Sync($null); Check "pane hides when nothing is selected" (-not $pane.Visible)
+  Unregister-Event paneChanged; $pf.Close()
+
+  # export
+  $kb = $MD::Parse("``````konbini-kanban`n## To do`n- [ ] Write <b>docs</b> #red`n`n## Done`n- [x] Ship`n```````n").Blocks[0]
+  $ex = $MD::Parse("# Export me`n`nText with **bold**, ==hi== and [site](https://example.com) and [[Alpha 2]] and [[Missing]].`n`n- a`n  - nested`n- b`n`n``````js`nif (a < b && c) {}`n```````n")
+  $ex.Blocks.Add($drawDoc.Blocks[1].Clone()); $ex.Blocks.Add($kb)
+  $pic = (NB 'image'); $pic.P['src'] = 'assets/pic.png'; $pic.P['caption'] = 'A "pic"'
+  $ex.Blocks.Add($BLK::NewHtml($pic, $BH::Generate($pic, $acc))); $ex.Blocks.Add($BLK::NewHtml($d, $BH::Generate($d, $acc)))
+  $imgF = [Func[string, string]] { param($r) Join-Path $root ($r -replace '/', '\') }
+  $linkF = [Func[string, string]] { param($n) if ($n -eq 'Alpha 2') { 'Alpha%202.html' } else { $null } }
+  $page = $HE::Build($ex, 'Export me', $imgF, $linkF)
+  $xml = New-Object Xml.XmlDocument; $xmlOk = $true; try { $xml.LoadXml($page) } catch { $xmlOk = $false; Write-Host $_ }
+  Check "export is well-formed" $xmlOk
+  Check "export has no external resources" ($page -notmatch 'src\s*=\s*"https?:' -and $page -notmatch 'url\(\s*[''"]?https?:' -and $page -notmatch '<link ' -and $page -notmatch '@import' -and $page -notmatch '<script')
+  Check "export embeds the picture as a data URI" ($page -match 'src="data:image/png;base64,[A-Za-z0-9+/=]{20,}')
+  Check "export inlines the drawing as svg" ($page -match '<figure class="drawing"><svg')
+  Check "export draws the board as columns" ($page -match 'class="kanban"' -and $page -match 'To do' -and $page -notmatch '<b>docs')
+  Check "export styles text, links and wiki links" ($page -match '<strong>bold</strong>' -and $page -match '<mark' -and $page -match 'href="https://example\.com/?"' -and $page -match 'href="Alpha%202\.html"' -and $page -notmatch 'href="Missing')
+  Check "export nests lists and escapes code" ($page -match '<ul>\s*<li>a<ul>' -and $page -match 'a &lt; b &amp;&amp; c')
+  Check "export has note style and print css" ($page -match '@media print' -and $page -match '<title>Export me</title>' -and $page -match 'max-width')
+  Check "export escapes block text" ($page -notmatch '<script' -and $page -match '&lt;script&gt;')
+
   $vault.Dispose()
 
   # ---------- workspace on/off in the shell ----------
@@ -390,6 +490,34 @@ if ($shots -ne '') {
       $bmp.Save((Join-Path $shots "notes-kanban-dialog-$($mode.ToLower()).png"), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
       $dlg.Close()
       $KM.GetField('TodayOverride').SetValue($null, $null)
+      # building blocks: every type, then a narrow window with the properties pane
+      $f.Size = '1100,860'; $f.Location = '40,20'
+      $acc2 = $asm.GetType('Konbini.Theme').GetField('Accent').GetValue($null)
+      $picFile = Join-Path $env:TEMP 'konbini-shot-pic.png'; $pb = New-Object Drawing.Bitmap 600, 340
+      $pg = [Drawing.Graphics]::FromImage($pb); $br = New-Object Drawing.Drawing2D.LinearGradientBrush ([Drawing.Point]::Empty), (New-Object Drawing.Point 600, 340), ([Drawing.Color]::Orange), ([Drawing.Color]::MediumPurple); $pg.FillRectangle($br, 0, 0, 600, 340); $pg.Dispose(); $pb.Save($picFile, [Drawing.Imaging.ImageFormat]::Png); $pb.Dispose()
+      $v.ImagePath = [Func[string, string]] { param($r) $picFile }
+      $groups = @(@('banner', 'callout', 'cardgrid', 'button'), @('columns', 'timeline', 'table', 'badges'), @('pricing', 'features', 'quote'), @('image', 'progress', 'divider', 'card'))
+      $bn = 0
+      foreach ($grp in $groups) {
+        $bn++
+        $bdoc = $MD::Parse("# Blocks $bn`n`nBuilding blocks sit between your text.`n")
+        foreach ($id in $grp) { $bdat = NB $id; if ($id -eq 'image') { $bdat.P['src'] = 'assets/pic.png' }; $bdoc.Blocks.Add($BLK::NewHtml($bdat, $BH::Generate($bdat, $acc2))) }
+        $v.Document = $bdoc; Pump 500; $f.Activate(); Pump 300
+        $bmp = New-Object Drawing.Bitmap $f.Width, $f.Height
+        $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($f.Location, [Drawing.Point]::Empty, $f.Size); $g.Dispose()
+        $bmp.Save((Join-Path $shots "notes-blocks-$bn-$($mode.ToLower()).png"), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+      }
+      $bdoc = $MD::Parse("# Narrow`n`nA block with its properties.`n"); $bdat = NB 'cardgrid'; $bdoc.Blocks.Add($BLK::NewHtml($bdat, $BH::Generate($bdat, $acc2)))
+      $shotPane = [Activator]::CreateInstance($asm.GetType('Konbini.Notes.BlockPane')); $f.Controls.Add($shotPane)
+      $f.Size = '860,760'; $v.Document = $bdoc; $v.SelectBlock(2) | Out-Null; $shotPane.Sync($v.SelectedHtmlData)
+      $asm.GetType('Konbini.Theme').GetMethod("Apply").Invoke($null, [object[]]@($shotPane)); Pump 500; $f.Activate(); Pump 300
+      $bmp = New-Object Drawing.Bitmap $f.Width, $f.Height
+      $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($f.Location, [Drawing.Point]::Empty, $f.Size); $g.Dispose()
+      $bmp.Save((Join-Path $shots "notes-blocks-pane-$($mode.ToLower()).png"), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+      $f.Size = '600,760'; Pump 500; $f.Activate(); Pump 300
+      $bmp = New-Object Drawing.Bitmap $f.Width, $f.Height
+      $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($f.Location, [Drawing.Point]::Empty, $f.Size); $g.Dispose()
+      $bmp.Save((Join-Path $shots "notes-blocks-narrow-$($mode.ToLower()).png"), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
       $f.Close(); Pump 100
     }
   } finally { $SettingsT.GetField('ThemeMode').SetValue($null, $oldMode); $asm.GetType('Konbini.Theme').GetMethod('Refresh').Invoke($null, $null); if (Test-Path $bak2) { Move-Item $bak2 $fp2 -Force } }

@@ -41,7 +41,7 @@ namespace Konbini.Notes
         }
     }
 
-    public enum BlockKind { Paragraph, Heading1, Heading2, Heading3, Bullet, Numbered, Todo, Quote, Code, Divider, Raw, Drawing, Kanban }
+    public enum BlockKind { Paragraph, Heading1, Heading2, Heading3, Bullet, Numbered, Todo, Quote, Code, Divider, Raw, Drawing, Kanban, Html }
 
     /// <summary>One block of a note. Text blocks keep one style per character; Code and Raw keep plain text.
     /// <see cref="Source"/> is the block's original Markdown (with the blank lines after it). It's written back unchanged
@@ -60,9 +60,30 @@ namespace Konbini.Notes
         /// <summary>Bumped on every change, so the editor knows when its cached layout of this block is stale.</summary>
         public int Version;
 
-        public bool IsText { get { return Kind != BlockKind.Code && Kind != BlockKind.Raw && Kind != BlockKind.Divider && Kind != BlockKind.Drawing && Kind != BlockKind.Kanban; } }
+        public bool IsText { get { return Kind != BlockKind.Code && Kind != BlockKind.Raw && Kind != BlockKind.Divider && Kind != BlockKind.Drawing && Kind != BlockKind.Kanban && Kind != BlockKind.Html; } }
         /// <summary>Blocks with no text of their own (divider, drawing): the caret sits beside them, never inside.</summary>
-        public bool IsAtom { get { return Kind == BlockKind.Divider || Kind == BlockKind.Drawing || Kind == BlockKind.Kanban; } }
+        public bool IsAtom { get { return Kind == BlockKind.Divider || Kind == BlockKind.Drawing || Kind == BlockKind.Kanban || Kind == BlockKind.Html; } }
+
+        /// <summary>Html: the generated HTML between the block's comment markers (what Obsidian shows). Data holds the block's JSON.</summary>
+        public string HtmlText;
+        BlockData blk; string blkData; bool blkTried;
+        /// <summary>The parsed building block (cached while Data is unchanged); null if it can't be read.</summary>
+        public BlockData GetHtml()
+        {
+            if (Kind != BlockKind.Html) return null;
+            if (!blkTried || blkData != Data) { blk = BlockData.Parse(Data); blkData = Data; blkTried = true; }
+            return blk;
+        }
+
+        /// <summary>Stores the block's data and the HTML generated from it.</summary>
+        public void SetHtml(BlockData d, string html) { Data = d.ToJson(); HtmlText = html; blk = d.Clone(); blkData = Data; blkTried = true; Touch(); }
+
+        public static Block NewHtml(BlockData d, string html)
+        {
+            var b = new Block { Kind = BlockKind.Html, Lang = "konbini-block" };
+            b.SetHtml(d, html);
+            return b;
+        }
 
         DrawModel model; string modelData; bool modelTried;
         /// <summary>The parsed drawing (cached while Data is unchanged); null if the JSON can't be read.</summary>
@@ -112,7 +133,7 @@ namespace Konbini.Notes
 
         public Block Clone()
         {
-            return new Block { Kind = Kind, Text = Text, Styles = new List<TextStyle>(Styles), Checked = Checked, Indent = Indent, Lang = Lang, Source = Source, Data = Data, Image = Image };
+            return new Block { Kind = Kind, Text = Text, Styles = new List<TextStyle>(Styles), Checked = Checked, Indent = Indent, Lang = Lang, Source = Source, Data = Data, Image = Image, HtmlText = HtmlText };
         }
 
         /// <summary>Marks the block edited, so it's written fresh from the model.</summary>

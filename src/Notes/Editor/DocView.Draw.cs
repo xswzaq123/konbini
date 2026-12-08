@@ -166,6 +166,7 @@ namespace Konbini.Notes
             add("Divider", MakeDivider);
             add("Drawing", InsertDrawing);
             add("Board", InsertBoard);
+            AddBlockSlashItems(m, SlashDo);
             m.Show(this, new Point(r.X, r.Bottom + 6));
         }
 
