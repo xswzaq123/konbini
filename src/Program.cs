@@ -113,7 +113,7 @@ namespace Konbini
                 TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0), Cursor = Cursors.Hand };
             settingsBtn.FlatAppearance.BorderSize = 0;
             settingsBtn.Click += delegate { if (content.Controls.Count == 0 || content.Controls[0] != settingsView) { if (!BlockedByRun()) ShowSettings(); } };
-            sidebar.Controls.Add(nav); sidebar.Controls.Add(gap); sidebar.Controls.Add(search);
+            sidebar.Controls.Add(nav); sidebar.Controls.Add(gap); sidebar.Controls.Add(search); SlimScrolling.AttachNow(nav);
             toolSide = new Control[] { nav, gap, search };
             // Tools | Notes, under the brand (docked controls added later sit higher). Hidden while Notes is off.
             wsSwitch = new WorkspaceSwitch { Dock = DockStyle.Top, Height = Theme.Px(44), Visible = Settings.IsEnabled(Settings.NotesName) };

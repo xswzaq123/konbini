@@ -47,6 +47,8 @@ $asm.GetType('Konbini.Shell').GetField('OpenOverride').SetValue($null, [Action[s
 $form = $asm.CreateInstance('Konbini.MainForm')
 $form.Show(); Pump 300
 $nav = Find-Ctl $form { param($x) $x -is [Windows.Forms.ListBox] }
+$navH0 = $nav.Handle; $slim = $asm.GetType('Konbini.SlimScrolling'); $slim.GetMethod('Flush', [Type[]]@()).Invoke($null, @()); Pump 200
+Check 'nav keeps its window handle after Show + Flush (drag-drop stays registered)' ($nav.Handle -eq $navH0 -and $nav.AllowDrop -and $nav.Parent.GetType().Name -eq 'ScrollHost')
 
 function Get-Panel { Find-Ctl $form { param($x) $x.GetType().Name -eq 'BatchImagePanel' -and $x.Visible } }
 function Open-Tool($name) { for ($i = 0; $i -lt $nav.Items.Count; $i++) { if ("$($nav.Items[$i].Name)" -eq $name) { $nav.SelectedIndex = $i } }; Pump 200; Get-Panel }

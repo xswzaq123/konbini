@@ -134,9 +134,31 @@ namespace Konbini
             if (!keep) m.Closed += delegate
             {
                 var ctx = System.Threading.SynchronizationContext.Current;
-                if (ctx != null) ctx.Post(delegate { try { if (!m.IsDisposed && !m.Visible) m.Dispose(); } catch { } }, null);
+                if (ctx != null) ctx.Post(delegate { DisposeMenu(m); }, null);
             };
             return m;
+        }
+
+        /// <summary>Frees a closed menu completely: item images, submenu drop-downs (each owns a window) and the menu's own window.</summary>
+        static void DisposeMenu(ContextMenuStrip m)
+        {
+            try
+            {
+                if (m.IsDisposed || m.Visible) return;
+                var imgs = new System.Collections.Generic.List<Image>();
+                var todo = new System.Collections.Generic.Stack<ToolStripItemCollection>();
+                todo.Push(m.Items);
+                while (todo.Count > 0)
+                    foreach (ToolStripItem i in todo.Pop())
+                    {
+                        if (i.Image != null) imgs.Add(i.Image);
+                        var d = i as ToolStripDropDownItem;
+                        if (d != null && d.HasDropDownItems) { d.DropDown.Close(); todo.Push(d.DropDownItems); }
+                    }
+                m.Dispose();
+                foreach (var im in imgs) try { im.Dispose(); } catch { }
+            }
+            catch { }
         }
 
         /// <summary>Red for destructive actions, readable on both themes.</summary>
@@ -306,6 +328,8 @@ namespace Konbini
 
         /// <summary>Dark scrollbars on every auto-scrolling panel (the default is a white bar). Re-applied when the handle is
         /// made, the colours change, or the size changes (a bar that appears later picks up the theme then).</summary>
+        internal static void NativeScrollbar(Control c) { ScrollbarTheme(c); }
+
         private static void ScrollbarTheme(Control c)
         {
             object seen;

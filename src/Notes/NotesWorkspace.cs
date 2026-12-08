@@ -84,7 +84,7 @@ namespace Konbini.Notes
                     e.Graphics.DrawRectangle(pen, 1, 1, treeWrap.Width - 3, treeWrap.Height - 3);
             };
             tree.Dock = DockStyle.Fill; treeWrap.Controls.Add(tree);
-            Sidebar.Controls.Add(treeWrap); Sidebar.Controls.Add(hits);
+            Sidebar.Controls.Add(treeWrap); Sidebar.Controls.Add(hits); SlimScrolling.AttachNow(tree); SlimScrolling.AttachNow(hits);
             Sidebar.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 6 });
             Sidebar.Controls.Add(boardBtn);
             Sidebar.Controls.Add(newBtn);

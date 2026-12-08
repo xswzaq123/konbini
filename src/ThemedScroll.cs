@@ -305,6 +305,21 @@ namespace Konbini
             return true;
         }
 
+        /// <summary>Controls whose window must never be recreated once they have one (drag-drop registration is lost, and lists flicker).</summary>
+        static bool FragileHandle(Control t) { return t.IsHandleCreated && (t is ListBox || t is TreeView || t is ListView || t.AllowDrop); }
+
+        /// <summary>Wraps the control right now if it has no window yet (call after adding it to its parent, before the form is shown), so its handle
+        /// is created once, inside the host. Otherwise behaves like <see cref="Attach"/>.</summary>
+        public static bool AttachNow(Control t)
+        {
+            if (t.IsHandleCreated || !Eligible(t)) return Attach(t);
+            ScrollHost h;
+            if (map.TryGetValue(t, out h) || t.Parent is ScrollHost) return true;
+            lock (pending) { if (!pending.Contains(t)) pending.Add(t); }
+            Flush(t);
+            return true;
+        }
+
         /// <summary>Does every queued swap now (tests use this instead of waiting for the message loop).</summary>
         public static void Flush()
         {
@@ -317,6 +332,7 @@ namespace Konbini
             lock (pending) { if (!pending.Remove(t)) return; }
             ScrollHost existing;
             if (map.TryGetValue(t, out existing) || !Eligible(t) || t.Parent is ScrollHost) return;
+            if (FragileHandle(t)) { Theme.NativeScrollbar(t); return; }   // re-parenting would recreate its window
             var p = t.Parent;
             var tlp = p as TableLayoutPanel; var flow = p as FlowLayoutPanel;
             int idx = p.Controls.GetChildIndex(t);
