@@ -44,6 +44,7 @@ namespace Konbini.Deps
                 var bar = new SlimProgress { Location = new Point(16, 66), Width = 408, Maximum = 1000 };
                 var cancel = Theme.SecondaryButton("Cancel"); cancel.Location = new Point(334, 88); cancel.Width = 90;
                 dlg.Controls.AddRange(new Control[] { title, status, bar, cancel });
+                dlg.CancelButton = cancel;   // Esc stops the download too
                 Theme.Apply(dlg);
                 var cts = new CancellationTokenSource();
                 cancel.Click += delegate { cancel.Enabled = false; status.Text = "Stopping… (the download can be resumed later)"; cts.Cancel(); };

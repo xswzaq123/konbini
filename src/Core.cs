@@ -376,8 +376,10 @@ namespace Konbini
         {
             // Item count decides whether the vertical scrollbar shows; refit columns once it has.
             if (List.IsHandleCreated) List.BeginInvoke((Action)FitColumns);
+            if (runBtn != null && !Busy) runTip.SetToolTip(runBtn, List.Items.Count == 0 ? "Add some " + noun + "s first" : null);
             var h = ItemsChanged; if (h != null) h(this, EventArgs.Empty);
         }
+        private readonly ToolTip runTip = new ToolTip();
 
         // Last column fills the visible width (excluding any vertical scrollbar) so the list never scrolls sideways.
         private void FitColumns()

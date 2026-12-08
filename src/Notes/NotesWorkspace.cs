@@ -52,6 +52,7 @@ namespace Konbini.Notes
             // ---------- sidebar ----------
             Sidebar = new Panel { Dock = DockStyle.Fill, Tag = Theme.SidebarTag };
             vaultLbl = new Label { Dock = DockStyle.Top, Height = Theme.Px(34), TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand, AutoEllipsis = true, Padding = new Padding(4, 0, 0, 0) };
+            new ToolTip().SetToolTip(vaultLbl, "Switch vault, or open it in File Explorer");
             vaultLbl.Click += delegate { VaultMenu().Show(vaultLbl, new Point(0, vaultLbl.Height)); };
             search = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None };
             searchWrap = new Panel { Dock = DockStyle.Top, Height = Theme.Px(30), Padding = new Padding(8, 7, 8, 4) };
@@ -138,6 +139,16 @@ namespace Konbini.Notes
             hits.DrawItem += DrawHit;
             hits.Click += delegate { var h = hits.SelectedItem as Vault.Hit; if (h != null) Open(h.Note); };
             search.TextChanged += delegate { searchTimer.Stop(); searchTimer.Start(); };
+            // Esc clears the search and goes back to the tree; Enter opens the first match.
+            search.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Escape && search.TextLength > 0) { search.Clear(); tree.Focus(); e.Handled = e.SuppressKeyPress = true; }
+                else if (e.KeyCode == Keys.Enter && hits.Visible && hits.Items.Count > 0)
+                {
+                    var h = hits.Items[0] as Vault.Hit; if (h != null) Open(h.Note);
+                    e.Handled = e.SuppressKeyPress = true;
+                }
+            };
             searchTimer.Tick += delegate { searchTimer.Stop(); RunSearch(); };
             treeTimer.Tick += delegate { treeTimer.Stop(); RefreshTree(); };
 

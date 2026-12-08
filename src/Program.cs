@@ -132,6 +132,16 @@ namespace Konbini
             Controls.Add(sidebar);
 
             search.TextChanged += delegate { Populate(); };
+            // Esc clears the search; Enter opens the first match.
+            search.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Escape && search.TextLength > 0) { search.Clear(); e.Handled = e.SuppressKeyPress = true; }
+                else if (e.KeyCode == Keys.Enter && search.TextLength > 0)
+                {
+                    foreach (var it in nav.Items) if (it is ITool && !(it is HomeTool)) { nav.SelectedItem = it; break; }
+                    e.Handled = e.SuppressKeyPress = true;
+                }
+            };
             Populate();
             GoHome();
 
