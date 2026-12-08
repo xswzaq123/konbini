@@ -21,7 +21,7 @@ namespace Konbini.Notes
 
         readonly List<Cell> cells = new List<Cell>();
         readonly List<string> labels = new List<string>();
-        readonly ToolTip tip = new ToolTip();
+        readonly ToolTip tip = Theme.Tip();
         readonly string noneName;
         readonly Color[] colours; readonly string[] names; readonly int cols;
         readonly List<Color> recent;
@@ -275,7 +275,7 @@ namespace Konbini.Notes
     /// is disposed after it closes, and calls <c>onClosed</c> (to give the editor its focus back).</summary>
     public static class ColourPopup
     {
-        sealed class PopupForm : Form
+        sealed class PopupForm : ThemedForm
         {
             public readonly ColourGrid Grid;
             bool closing;

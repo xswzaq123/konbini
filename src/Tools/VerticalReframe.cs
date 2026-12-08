@@ -136,8 +136,8 @@ namespace Konbini
                     panel.BeginInvoke((Action)delegate
                     {
                         find.Text = "Find subject"; find.Enabled = read().Fill == ReframeFill.Crop;
-                        if (error != null) { MessageBox.Show(panel.FindForm(), "Couldn't find the subject: " + error, "Vertical Reframe", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-                        if (c == null) { MessageBox.Show(panel.FindForm(), "No clear subject was found, so the crop wasn't moved. Drag it in the preview instead.", "Vertical Reframe", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+                        if (error != null) { Theme.Message(panel.FindForm(), "Couldn't find the subject: " + error, "Vertical Reframe", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                        if (c == null) { Theme.Message(panel.FindForm(), "No clear subject was found, so the crop wasn't moved. Drag it in the preview instead.", "Vertical Reframe", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
                         centres[p] = c;
                         if (p == editor.CurrentPath) editor.SetCropCenter(c[0], c[1]);
                         showState(p);

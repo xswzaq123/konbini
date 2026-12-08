@@ -24,7 +24,7 @@ namespace Konbini.Deps
                 + "Size: " + ImageUtil.FormatBytes(d.DownloadSize) + "\nFrom: " + d.SourceName + " (secure download, checked before use)\nLicence: " + d.Licence
                 + "\n\nIt's installed for your Windows account only — no administrator rights needed. Download now?";
             bool yes = AutoAnswer.HasValue ? AutoAnswer.Value
-                : MessageBox.Show(owner, msg, "Konbini — download needed", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+                : Theme.Message(owner, msg, "Konbini — download needed", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
             if (!yes) return false;
             return RunWithProgress(owner, d);
         }
@@ -32,7 +32,7 @@ namespace Konbini.Deps
         public static bool RunWithProgress(IWin32Window owner, Dependency d)
         {
             Exception error = null; bool ok = false;
-            using (var dlg = new Form
+            using (var dlg = new ThemedForm
             {
                 Text = "Installing " + d.DisplayName, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
                 ShowInTaskbar = false, StartPosition = owner != null ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen,
@@ -80,7 +80,7 @@ namespace Konbini.Deps
             if (error != null)
             {
                 if (AutoAnswer.HasValue) throw error;
-                MessageBox.Show(owner, error is DependencyException ? error.Message : "Couldn't install " + d.DisplayName + " (" + error.Message + ").",
+                Theme.Message(owner, error is DependencyException ? error.Message : "Couldn't install " + d.DisplayName + " (" + error.Message + ").",
                     "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             return ok;

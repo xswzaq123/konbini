@@ -31,7 +31,7 @@ namespace Konbini.Notes
             title = new Label { Dock = DockStyle.Fill, Font = Theme.Bold, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
             close = new CloseButton { Dock = DockStyle.Right, Width = Theme.Px(32) };
             close.Click += delegate { var h = CloseClicked; if (h != null) h(); };
-            new ToolTip().SetToolTip(close, "Close (Esc)");
+            Theme.Tip().SetToolTip(close, "Close (Esc)");
             header.Controls.Add(title); header.Controls.Add(close);
             var body = new Panel { Dock = DockStyle.Fill };
             pane.Dock = DockStyle.Fill; pane.Width = 100;

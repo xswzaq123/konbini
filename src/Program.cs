@@ -44,7 +44,7 @@ namespace Konbini
         }
     }
 
-    public class MainForm : Form
+    public class MainForm : ThemedForm
     {
         private readonly List<ITool> tools = ToolRegistry.All();
         private readonly HomeTool home = new HomeTool();
@@ -566,7 +566,7 @@ namespace Konbini
             if (content.Controls.Count == 0) return false;
             var page = Descendants(content.Controls[0]).ToList();
             if (!page.OfType<BatchImagePanel>().Any(p => p.Busy) && !page.OfType<HomeView>().Any(h => h.Busy) && !page.OfType<IBusy>().Any(b => b.Busy)) return false;
-            MessageBox.Show(this, "A task is running. Wait for it to finish before switching tools.", "Konbini",
+            Theme.Message(this, "A task is running. Wait for it to finish before switching tools.", "Konbini",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return true;
         }
@@ -615,7 +615,7 @@ namespace Konbini
             if (busy.Count > 0 && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
-                if (MessageBox.Show(this, "Files are still being processed. Stop after the files in progress and quit?", "Konbini",
+                if (Theme.Message(this, "Files are still being processed. Stop after the files in progress and quit?", "Konbini",
                         MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 {
                     foreach (var p in busy) p.RequestCancel();
@@ -759,7 +759,7 @@ namespace Konbini
                 System.IO.Directory.CreateDirectory(dir);
                 Shell.OpenFolder(dir);
             }
-            catch (Exception ex) { MessageBox.Show("Couldn't open the folder: " + ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            catch (Exception ex) { Theme.Message("Couldn't open the folder: " + ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 
         // Text size: fonts are built at start-up from the saved value, so a change shows after a restart.
@@ -904,10 +904,10 @@ namespace Konbini
                 {
                     if (Konbini.Deps.DepManager.IsInstalled(d))
                     {
-                        if (MessageBox.Show(this, "Remove " + d.DisplayName + "? Konbini will ask to download it again when it's needed.", "Konbini",
+                        if (Theme.Message(this, "Remove " + d.DisplayName + "? Konbini will ask to download it again when it's needed.", "Konbini",
                             MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                         try { Konbini.Deps.DepManager.Uninstall(d); }
-                        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                        catch (Exception ex) { Theme.Message(this, ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
                     }
                     else Konbini.Deps.DepPrompt.Ensure(FindForm(), d);
                     refresh();
@@ -918,7 +918,7 @@ namespace Konbini
                     {
                         if (dlg.ShowDialog(this) != DialogResult.OK) return;
                         try { Cursor = Cursors.WaitCursor; Konbini.Deps.DepManager.InstallFromFile(d, dlg.FileName); }
-                        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                        catch (Exception ex) { Theme.Message(this, ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
                         finally { Cursor = Cursors.Default; }
                     }
                     refresh();

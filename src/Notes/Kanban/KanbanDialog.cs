@@ -43,7 +43,7 @@ namespace Konbini.Notes
     }
 
     /// <summary>Edit one card: title, notes, label, due date (yyyy-mm-dd), checklist, done, or delete it.</summary>
-    public class KanbanCardDialog : Form
+    public class KanbanCardDialog : ThemedForm
     {
         /// <summary>The edited copy (valid after OK).</summary>
         public KCard Result;
@@ -123,7 +123,7 @@ namespace Konbini.Notes
 
             del.Click += delegate
             {
-                bool yes = Confirm != null ? Confirm(this, "Delete this card?") : MessageBox.Show(this, "Delete this card?", "Delete card", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+                bool yes = Confirm != null ? Confirm(this, "Delete this card?") : Theme.Message(this, "Delete this card?", "Delete card", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
                 if (yes) { Deleted = true; DialogResult = DialogResult.OK; Close(); }
             };
             ok.Click += delegate { if (Commit(card)) { DialogResult = DialogResult.OK; Close(); } };

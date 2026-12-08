@@ -106,7 +106,7 @@ namespace Konbini
             preview.Click += delegate
             {
                 var sel = panel.List.SelectedItems.Cast<ListViewItem>().Select(i => (string)i.Tag).FirstOrDefault() ?? panel.Files.FirstOrDefault();
-                if (sel == null) { MessageBox.Show(panel.FindForm(), "Add a video first.", "Video Upscaler", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+                if (sel == null) { Theme.Message(panel.FindForm(), "Add a video first.", "Video Upscaler", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
                 if (!Konbini.Deps.DepPrompt.Ensure(panel, Ffmpeg.Dep)) return;
                 var o = read();
                 preview.Enabled = false; preview.Text = "Preparing preview…";
@@ -124,7 +124,7 @@ namespace Konbini
                     panel.BeginInvoke((Action)delegate
                     {
                         preview.Enabled = true; preview.Text = "Preview a frame…";
-                        if (error != null) { MessageBox.Show(panel.FindForm(), error, "Video Upscaler", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                        if (error != null) { Theme.Message(panel.FindForm(), error, "Video Upscaler", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
                         if (ms > 0) { MsPerTile = ms; updateEstimate(); }
                         using (var f = new UpscalePreviewForm(pics[0], pics[1], Path.GetFileName(sel), used, o.Ai)) f.ShowDialog(panel.FindForm());
                     });
@@ -138,7 +138,7 @@ namespace Konbini
                 snap = read();
                 var t = snap.Ai ? totalSeconds() : null;
                 if (t != null && t.Value > WarnMinutes * 60 &&
-                    MessageBox.Show(panel.FindForm(), "AI upscaling these videos will take about " + VideoCompress.FormatDuration(t.Value) +
+                    Theme.Message(panel.FindForm(), "AI upscaling these videos will take about " + VideoCompress.FormatDuration(t.Value) +
                         " on this PC. Fast mode is much quicker.\n\nContinue with AI?", "Video Upscaler", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                     throw new OperationCanceledException();
             };
@@ -173,7 +173,7 @@ namespace Konbini
     }
 
     /// <summary>Before/after comparison of one frame: drag the divider; "Actual pixels" shows 1:1 detail (drag elsewhere to pan).</summary>
-    public class UpscalePreviewForm : Form
+    public class UpscalePreviewForm : ThemedForm
     {
         private readonly Bitmap before, after;
         private readonly CompareView view;

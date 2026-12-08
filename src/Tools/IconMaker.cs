@@ -287,7 +287,7 @@ namespace Konbini
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == (Keys.Control | Keys.O)) { OpenDialog(); return true; }
-            if (keyData == (Keys.Control | Keys.V) && !(ActiveControl is FramedInput) && Clipboard.ContainsImage())
+            if (keyData == (Keys.Control | Keys.V) && !(ActiveControl is InputFrame) && Clipboard.ContainsImage())
             {
                 using (var img = Clipboard.GetImage()) if (img != null) SetSource(new Bitmap(img), null, "Pasted picture");
                 return true;
@@ -312,7 +312,7 @@ namespace Konbini
             try { SetSource(ImageUtil.Load(path), path, Path.GetFileName(path)); }
             catch (Exception ex)
             {
-                MessageBox.Show(FindForm(), ex is ArgumentException || ex is OutOfMemoryException ? "That file isn't a readable image." : "Couldn't open it: " + BatchImagePanel.FriendlyError(ex), "Icon Maker", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Theme.Message(FindForm(), ex is ArgumentException || ex is OutOfMemoryException ? "That file isn't a readable image." : "Couldn't open it: " + BatchImagePanel.FriendlyError(ex), "Icon Maker", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -394,7 +394,7 @@ namespace Konbini
                 {
                     if (id != job) return;
                     makeBtn.Enabled = master != null;
-                    if (error != null) { status.Text = ""; MessageBox.Show(FindForm(), "Couldn't make the icons: " + error, "Icon Maker", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    if (error != null) { status.Text = ""; Theme.Message(FindForm(), "Couldn't make the icons: " + error, "Icon Maker", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
                     lastFolder = folder;
                     openFolderBtn.Visible = true; copyHtmlBtn.Visible = fav;
                     status.Text = "Made " + files.Count + " files in \"" + Path.GetFileName(folder) + "\"." + (fav ? " Put them at your site's root and paste the HTML into <head>." : "");

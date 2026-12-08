@@ -54,7 +54,7 @@ namespace Konbini
         public Palette Palette;
         public event Action<Color> Copy, Use;
         private int hover = -1;
-        private readonly ToolTip tip = new ToolTip();
+        private readonly ToolTip tip = Theme.Tip();
         public PaletteStrip()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -226,7 +226,7 @@ namespace Konbini
         private int ideasSeed = Environment.TickCount;
         private bool settingHex;
         private readonly List<Color> recentColours = new List<Color>();
-        private readonly ToolTip recentTip = new ToolTip(), formatTip = new ToolTip();
+        private readonly ToolTip recentTip = Theme.Tip(), formatTip = Theme.Tip();
         const int MaxRecent = 24;
 
         /// <summary>Test switch: where the recent colours are kept.</summary>
@@ -363,7 +363,7 @@ namespace Konbini
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == (Keys.Control | Keys.O)) { OpenDialog(); return true; }
-            if (keyData == (Keys.Control | Keys.V) && !(ActiveControl is FramedInput) && !(ActiveControl is TextBox))
+            if (keyData == (Keys.Control | Keys.V) && !(ActiveControl is InputFrame) && !(ActiveControl is TextBox))
             {
                 if (Clipboard.ContainsImage()) { using (var img = Clipboard.GetImage()) if (img != null) LoadImage(new Bitmap(img), "Pasted image"); return true; }
                 if (Clipboard.ContainsText()) { var c = ColourUtil.Parse(Clipboard.GetText()); if (c.HasValue) { SetColour(c.Value, true, true); return true; } }
@@ -394,7 +394,7 @@ namespace Konbini
             }
             catch (Exception ex)
             {
-                MessageBox.Show(FindForm(), ex is ArgumentException || ex is OutOfMemoryException ? "That file isn't a readable image." : "Couldn't open it: " + BatchImagePanel.FriendlyError(ex), "Colour Picker", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Theme.Message(FindForm(), ex is ArgumentException || ex is OutOfMemoryException ? "That file isn't a readable image." : "Couldn't open it: " + BatchImagePanel.FriendlyError(ex), "Colour Picker", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 

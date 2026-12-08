@@ -97,7 +97,7 @@ namespace Konbini
                 bool anyRange = files.Any(f => { string r; return ranges.TryGetValue(f, out r) && r.Trim().Length > 0; });
                 if (files.Length < 2 && !anyRange)
                 {
-                    MessageBox.Show(panel.FindForm(), "Add at least two PDFs to merge, or choose pages to take out of this one.", "Merge PDF", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Theme.Message(panel.FindForm(), "Add at least two PDFs to merge, or choose pages to take out of this one.", "Merge PDF", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     throw new OperationCanceledException();
                 }
                 foreach (var f in files)
@@ -107,7 +107,7 @@ namespace Konbini
                     try { PdfMerge.ParseRanges(r, n); }
                     catch (FormatException ex)
                     {
-                        MessageBox.Show(panel.FindForm(), Path.GetFileName(f) + ": " + ex.Message, "Merge PDF", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        Theme.Message(panel.FindForm(), Path.GetFileName(f) + ": " + ex.Message, "Merge PDF", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         throw new OperationCanceledException();
                     }
                 }

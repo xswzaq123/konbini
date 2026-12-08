@@ -11,7 +11,7 @@ using System.Windows.Forms;
 namespace Konbini.Colours
 {
     /// <summary>Themed replacement for the Windows ColorDialog (which can't be dark).</summary>
-    public class ColourDialog : Form
+    public class ColourDialog : ThemedForm
     {
         public static Color? Pick(IWin32Window owner, Color? start)
         {

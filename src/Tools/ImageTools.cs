@@ -32,7 +32,7 @@ namespace Konbini
                 Margin = new Padding(2, 2, 6, 0), Cursor = Cursors.Hand };
             link.FlatAppearance.BorderColor = Color.FromArgb(210, 212, 218);
             link.FlatAppearance.CheckedBackColor = Theme.Selected;
-            var tip = new ToolTip();
+            var tip = Theme.Tip();
             tip.SetToolTip(link, "Lock width and height together (keeps the ratio while you type)");
             sizeRow.Controls.AddRange(new Control[] { Ui.L("W"), w, link, Ui.L("H"), h, Ui.L("px") });
             var pctRow = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, Visible = false };

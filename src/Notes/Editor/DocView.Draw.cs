@@ -62,7 +62,7 @@ namespace Konbini.Notes
             {
                 return Konbini.Colours.ColourDialog.Pick(FindForm(), null);
             };
-            c.Tip = delegate(string t) { if (drawTip == null) drawTip = new ToolTip(); drawTip.SetToolTip(this, t); };
+            c.Tip = delegate(string t) { if (drawTip == null) drawTip = Theme.Tip(); drawTip.SetToolTip(this, t); };
             canvas = c;
             caret = anchor = new DocPos(bi, 0); typing = null;
             Invalidate(); FireSelection();

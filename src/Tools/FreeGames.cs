@@ -34,7 +34,7 @@ namespace Konbini
         private readonly Button refresh;
         private readonly Label status;
         private readonly FlowLayoutPanel grid;
-        private readonly ToolTip tip = new ToolTip { AutoPopDelay = 20000, InitialDelay = 400 };
+        private readonly ToolTip tip = Theme.Tip();
         private readonly Dictionary<string, Bitmap> covers = new Dictionary<string, Bitmap>();
         private List<Giveaway> all = new List<Giveaway>();
         private bool loaded;
@@ -322,7 +322,7 @@ namespace Konbini
             string url = GamerPower.SafeUrl(g.OpenUrl.Length > 0 ? g.OpenUrl : g.PageUrl);
             if (url.Length == 0) return;
             try { Shell.Open(url); }
-            catch (Exception ex) { MessageBox.Show("Couldn't open your browser: " + ex.Message, "Free Games", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            catch (Exception ex) { Theme.Message("Couldn't open your browser: " + ex.Message, "Free Games", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 
         void OnUi(Action a, IDisposable orphan = null)

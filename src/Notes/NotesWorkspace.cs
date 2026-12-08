@@ -67,7 +67,7 @@ namespace Konbini.Notes
             // ---------- sidebar ----------
             Sidebar = new Panel { Dock = DockStyle.Fill, Tag = Theme.SidebarTag };
             vaultLbl = new Label { Dock = DockStyle.Top, Height = Theme.Px(34), TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand, AutoEllipsis = true, Padding = new Padding(4, 0, 0, 0) };
-            new ToolTip().SetToolTip(vaultLbl, "Switch vault, or open it in File Explorer");
+            Theme.Tip().SetToolTip(vaultLbl, "Switch vault, or open it in File Explorer");
             vaultLbl.Click += delegate { VaultMenu().Show(vaultLbl, new Point(0, vaultLbl.Height)); };
             search = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None };
             searchWrap = new Panel { Dock = DockStyle.Top, Height = Theme.Px(30), Padding = new Padding(8, 7, 8, 4) };
@@ -267,7 +267,7 @@ namespace Konbini.Notes
             b.AutoSize = false; b.Padding = Padding.Empty; b.Height = Theme.Px(28);
             b.Width = Math.Max(32, TextRenderer.MeasureText(text, b.Font).Width + 18);
             if (act != null) b.Click += delegate { act(); editor.Focus(); };
-            new ToolTip().SetToolTip(b, tip);
+            Theme.Tip().SetToolTip(b, tip);
             toolbar.Controls.Add(b);
             return b;
         }
@@ -300,7 +300,7 @@ namespace Konbini.Notes
             if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
             {
                 try { vault = new Vault(root); vault.ChangedOutside += OnChangedOutside; vault.Watch(); }
-                catch (Exception ex) { vault = null; MessageBox.Show(Sidebar.FindForm(), "That folder can't be used as a vault: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                catch (Exception ex) { vault = null; Theme.Message(Sidebar.FindForm(), "That folder can't be used as a vault: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             }
             vaultLbl.Text = vault == null ? "Choose a vault folder  ▾" : Path.GetFileName(vault.Root.TrimEnd('\\')) + "  ▾";
             newBtn.Enabled = boardBtn.Enabled = search.Enabled = vault != null;
@@ -342,7 +342,7 @@ namespace Konbini.Notes
                 var root = d.SelectedPath;
                 string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
                 if (Path.GetPathRoot(root) == root || root.StartsWith(win, StringComparison.OrdinalIgnoreCase))
-                { MessageBox.Show(Sidebar.FindForm(), "Choose a folder of your own, not a whole drive or the Windows folder.", "Notes", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+                { Theme.Message(Sidebar.FindForm(), "Choose a folder of your own, not a whole drive or the Windows folder.", "Notes", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
                 Settings.NotesVault = root; Settings.SaveQuietly();
                 SetVault(root);
             }
@@ -362,7 +362,7 @@ namespace Konbini.Notes
                 if (text == MarkdownIO.Write(editor.Document)) return;
                 if (dirty)
                 {
-                    var r = MessageBox.Show(Sidebar.FindForm(), "\"" + Path.GetFileNameWithoutExtension(current) + "\" was changed by another app while you were editing it.\n\nYes: keep your version (it replaces theirs).\nNo: load their version (your unsaved changes are lost).", "Notes", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    var r = Theme.Message(Sidebar.FindForm(), "\"" + Path.GetFileNameWithoutExtension(current) + "\" was changed by another app while you were editing it.\n\nYes: keep your version (it replaces theirs).\nNo: load their version (your unsaved changes are lost).", "Notes", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                     if (r == DialogResult.Yes) { Flush(); return; }
                 }
                 dirty = false; saveTimer.Stop();
@@ -637,7 +637,7 @@ namespace Konbini.Notes
         void TrashNode(TreeNode n)
         {
             var rel = Rel(n);
-            if (MessageBox.Show(Sidebar.FindForm(), "Move \"" + Path.GetFileNameWithoutExtension(rel) + "\" to the vault's trash folder?\n\nIt isn't deleted: you can bring it back from .konbini\\trash.", "Notes", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (Theme.Message(Sidebar.FindForm(), "Move \"" + Path.GetFileNameWithoutExtension(rel) + "\" to the vault's trash folder?\n\nIt isn't deleted: you can bring it back from .konbini\\trash.", "Notes", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             bool wasOpen = current != null && (current == rel || current.StartsWith(rel + "\\", StringComparison.OrdinalIgnoreCase));
             if (wasOpen) { Flush(); current = null; editor.Visible = false; ShowEmpty(); }
             Try(() => { vault.Trash(rel); RefreshTree(); });
@@ -648,7 +648,7 @@ namespace Konbini.Notes
             try { a(); }
             catch (Exception ex)
             {
-                if (!(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)) throw; MessageBox.Show(Sidebar.FindForm(), ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                if (!(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)) throw; Theme.Message(Sidebar.FindForm(), ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 
         // ================= search =================
@@ -709,7 +709,7 @@ namespace Konbini.Notes
             string text;
             try { text = vault.Read(rel); }
             catch (Exception ex)
-            { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; MessageBox.Show(Sidebar.FindForm(), "Can't open this note: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; Theme.Message(Sidebar.FindForm(), "Can't open this note: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             current = rel;
             editor.Document = MarkdownIO.Parse(text);
             dirty = false;
@@ -843,7 +843,7 @@ namespace Konbini.Notes
                 string name = link.Substring(2, link.Length - 4);
                 var rel = vault == null ? null : vault.Resolve(name);
                 if (rel != null) { Open(rel); return; }
-                if (vault != null && MessageBox.Show(Sidebar.FindForm(), "There's no note called \"" + name + "\" yet. Create it?", "Notes", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                if (vault != null && Theme.Message(Sidebar.FindForm(), "There's no note called \"" + name + "\" yet. Create it?", "Notes", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                     Try(() => { var created = vault.Create(Path.GetDirectoryName(current ?? "") ?? "", Path.GetFileName(name.Replace('/', '\\'))); RefreshTree(); Open(created); });
                 return;
             }
@@ -967,7 +967,7 @@ namespace Konbini.Notes
         {
             if (vault == null) return null;
             string err; var rel = BlockLibrary.ImportImage(vault, path, out err);
-            if (rel == null) MessageBox.Show(Sidebar.FindForm(), err ?? "Couldn't add that picture.", "Notes", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (rel == null) Theme.Message(Sidebar.FindForm(), err ?? "Couldn't add that picture.", "Notes", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return rel;
         }
 
@@ -1087,7 +1087,7 @@ namespace Konbini.Notes
             var name = Prompt.Ask(Sidebar.FindForm(), "Save as my block", "Name:", d.T.Name);
             if (name == null) return;
             try { var n = BlockLibrary.Save(vault, name, d); savedLbl.Text = "Saved \"" + n + "\" in My blocks."; if (inspector.Visible && inspector.Mode == InspectorMode.Insert) RefreshGallery(); }
-            catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; MessageBox.Show(Sidebar.FindForm(), "Couldn't save the block: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; Theme.Message(Sidebar.FindForm(), "Couldn't save the block: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 
         ContextMenuStrip ExportMenu()
@@ -1117,7 +1117,7 @@ namespace Konbini.Notes
             {
                 if (d.ShowDialog(Sidebar.FindForm()) != DialogResult.OK) return;
                 try { File.WriteAllText(d.FileName, BuildHtml(), new System.Text.UTF8Encoding(false)); savedLbl.Text = "Exported " + Path.GetFileName(d.FileName); }
-                catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; MessageBox.Show(Sidebar.FindForm(), "Couldn't write that file: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; Theme.Message(Sidebar.FindForm(), "Couldn't write that file: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             }
         }
 
@@ -1141,7 +1141,7 @@ namespace Konbini.Notes
         {
             if (vault == null || current == null) return;
             try { Shell.Open(WriteTempHtml()); }
-            catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)) throw; MessageBox.Show(Sidebar.FindForm(), "Couldn't open the page: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)) throw; Theme.Message(Sidebar.FindForm(), "Couldn't open the page: " + ex.Message, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 
         public void Dispose()
@@ -1162,7 +1162,7 @@ namespace Konbini.Notes
         public static string Ask(IWin32Window owner, string title, string label, string value)
         {
             if (AutoAnswer != null) return AutoAnswer(value);
-            using (var f = new Form { Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = Theme.Body, Padding = new Padding(14) })
+            using (var f = new ThemedForm { Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = Theme.Body, Padding = new Padding(14) })
             {
                 var flow = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
                 var lbl = new Label { Text = label, AutoSize = true, MaximumSize = new Size(420, 0), Margin = new Padding(0, 0, 0, 6) };

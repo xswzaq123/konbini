@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace Konbini
 {
-    public static class Theme
+    public static partial class Theme
     {
         public static readonly Color Accent = Color.FromArgb(59, 130, 246);
         public static readonly Color AccentHover = Color.FromArgb(37, 99, 235);
@@ -68,22 +68,14 @@ namespace Konbini
             catch { return false; }
         }
 
-        public static Button PrimaryButton(string text)
+        public static RoundButton PrimaryButton(string text)
         {
-            var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, BackColor = Accent, ForeColor = Color.White,
-                Font = Bold, AutoSize = true, Padding = new Padding(18, 6, 18, 6), Cursor = Cursors.Hand, Tag = Primary };
-            b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = AccentHover;
-            b.FlatAppearance.MouseDownBackColor = AccentHover;
-            return b;
+            return new RoundButton { Text = text, Kind = ButtonKind.Primary, Font = Bold, Tag = Primary };
         }
 
-        public static Button SecondaryButton(string text)
+        public static RoundButton SecondaryButton(string text)
         {
-            var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, BackColor = Input, ForeColor = Text, Font = Body,
-                AutoSize = true, Padding = new Padding(10, 3, 10, 3), Cursor = Cursors.Hand };
-            b.FlatAppearance.BorderColor = Border;
-            return b;
+            return new RoundButton { Text = text, Kind = ButtonKind.Secondary };
         }
 
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ButtonBase, object> glyphHooked = new System.Runtime.CompilerServices.ConditionalWeakTable<ButtonBase, object>();
@@ -129,6 +121,7 @@ namespace Konbini
         public static ContextMenuStrip Menu(bool keep = false)
         {
             var m = new ContextMenuStrip { ShowImageMargin = false, Font = Body, Renderer = new MenuRenderer() };
+            m.Opened += delegate { RoundWindow(m.Handle); };
             m.Opening += delegate { m.BackColor = Card; foreach (ToolStripItem i in m.Items) i.ForeColor = i.Enabled ? Text : Muted; };
             // Menus are built per use and shown once: free their window and items after they close (after the click has been handled).
             if (!keep) m.Closed += delegate
@@ -181,7 +174,9 @@ namespace Konbini
             protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
             {
                 if (!e.Item.Selected || !e.Item.Enabled) return;
-                using (var b = new SolidBrush(Hover)) e.Graphics.FillRectangle(b, 2, 0, e.Item.Width - 4, e.Item.Height);
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var path = RoundRect(new RectangleF(3, 1, e.Item.Width - 7, e.Item.Height - 3), RadiusControl - 1))
+                using (var b = new SolidBrush(Hover)) e.Graphics.FillPath(b, path);
             }
             protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
             { e.TextColor = !e.Item.Enabled ? Muted : (e.Item.Tag as string) == DangerTag ? Danger : Text; base.OnRenderItemText(e); }
@@ -218,6 +213,10 @@ namespace Konbini
                 c.ForeColor = Text;
                 childBg = Card;
                 c.Invalidate();
+            }
+            else if (c is RoundButton)
+            {
+                c.BackColor = bg; c.ForeColor = Text; c.Invalidate();   // drawn from the theme palette in OnPaint
             }
             else if (c is Button)
             {
@@ -263,7 +262,7 @@ namespace Konbini
             {
                 c.BackColor = Input; c.ForeColor = Text;
                 // A framed input (Ui.Frame) draws its own border around a borderless box.
-                ((TextBox)c).BorderStyle = c.Parent is FramedInput ? BorderStyle.None : BorderStyle.FixedSingle;
+                ((TextBox)c).BorderStyle = c.Parent is InputFrame ? BorderStyle.None : BorderStyle.FixedSingle;
                 Ui.WordDelete((TextBox)c);
                 NativeTheme(c, IsDark ? "DarkMode_CFD" : null);
             }
@@ -366,21 +365,8 @@ namespace Konbini
             });
         }
 
-        // Dark title bar + Windows 11 rounded corners; silently ignored elsewhere.
-        public static void TitleBar(Form f)
-        {
-            WhenCreated(f, () =>
-            {
-                try
-                {
-                    int v = IsDark ? 1 : 0; DwmSetWindowAttribute(f.Handle, 20, ref v, 4);
-                    int round = 2; DwmSetWindowAttribute(f.Handle, 33, ref round, 4);
-                    int caption = ColorTranslator.ToWin32(IsDark ? Sidebar : Color.White);
-                    DwmSetWindowAttribute(f.Handle, 35, ref caption, 4);
-                }
-                catch { }
-            });
-        }
+        /// <summary>Kept for old callers: same as Window.</summary>
+        public static void TitleBar(Form f) { Window(f); }
 
         public static GraphicsPath RoundRect(RectangleF r, float radius)
         {
@@ -399,7 +385,7 @@ namespace Konbini
     public class Card : Panel
     {
         private string title;
-        public int Radius = 10;
+        public int Radius = Theme.RadiusCard;
 
         public Card()
         {
@@ -433,10 +419,10 @@ namespace Konbini
     // Thin rounded progress bar in the accent colour.
     /// <summary>A borderless TextBox centred in a panel that draws the border, so the input can be any height
     /// (a plain single-line TextBox is always exactly one line tall). Made by Ui.Frame.</summary>
-    public class FramedInput : Panel
+    public class InputFrame : Panel
     {
         public readonly TextBox Box;
-        public FramedInput(TextBox box)
+        public InputFrame(TextBox box)
         {
             Box = box;
             DoubleBuffered = true; ResizeRedraw = true;
@@ -456,14 +442,18 @@ namespace Konbini
         }
         protected override void OnPaint(PaintEventArgs e)
         {
+            var g = e.Graphics;
             Box.BackColor = Theme.Input;
-            using (var b = new SolidBrush(Theme.Input)) e.Graphics.FillRectangle(b, ClientRectangle);
-            using (var p = new Pen(Box.Focused ? Theme.Accent : Theme.Border)) e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+            using (var b = new SolidBrush(Parent != null ? Parent.BackColor : Theme.Bg)) g.FillRectangle(b, ClientRectangle);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var path = Theme.RoundRect(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Theme.RadiusControl))
+            using (var fill = new SolidBrush(Theme.Input))
+            using (var p = new Pen(Box.Focused ? Theme.Accent : Theme.Border)) { g.FillPath(fill, path); g.DrawPath(p, path); }
         }
     }
 
     /// <summary>A drop-down list whose closed box is painted entirely here, double-buffered: background, selected
-    /// text, chevron and a 1 px border matching FramedInput. Nothing native is drawn over or clipped, so it doesn't
+    /// text, chevron and a 1 px border matching InputFrame. Nothing native is drawn over or clipped, so it doesn't
     /// flicker on hover, and its size comes only from Width and ItemHeight. The open list uses DrawItem as usual.</summary>
     public class FlatCombo : ComboBox
     {
@@ -491,18 +481,22 @@ namespace Konbini
             var g = e.Graphics;
             var r = ClientRectangle;
             Color bg = Theme.Input, fg = Enabled ? Theme.Text : Theme.Muted;
-            using (var b = new SolidBrush(bg)) g.FillRectangle(b, r);
+            Color pbg = Parent != null ? Parent.BackColor : Theme.Bg;
+            using (var b = new SolidBrush(pbg)) g.FillRectangle(b, r);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var path = Theme.RoundRect(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Theme.RadiusControl))
+            using (var b = new SolidBrush(bg)) g.FillPath(b, path);
             int arrowW = Math.Max(16, Height * 3 / 4);
             string text = SelectedIndex >= 0 ? GetItemText(SelectedItem) : Text;
-            TextRenderer.DrawText(g, text, Font, new Rectangle(6, 0, Math.Max(0, Width - arrowW - 8), Height), fg, bg,
+            TextRenderer.DrawText(g, text, Font, new Rectangle(8, 0, Math.Max(0, Width - arrowW - 10), Height), fg, bg,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             float cx = Width - arrowW / 2f - 2, cy = Height / 2f, rr = Math.Max(3f, Height / 8f);
             using (var p = new Pen(hover || DroppedDown ? Theme.Text : Theme.Muted, 1.6f))
                 g.DrawLines(p, new[] { new PointF(cx - rr, cy - rr / 2), new PointF(cx, cy + rr / 2), new PointF(cx + rr, cy - rr / 2) });
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
             Color border = Focused || DroppedDown ? Theme.Accent : hover ? Theme.Muted : Theme.Border;
-            using (var p = new Pen(border)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+            using (var path = Theme.RoundRect(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Theme.RadiusControl))
+            using (var p = new Pen(border)) g.DrawPath(p, path);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
         }
 
         // Items in the open list, in the theme's colours.
@@ -521,7 +515,7 @@ namespace Konbini
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover) { hover = false; Invalidate(); } }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
-        protected override void OnDropDown(EventArgs e) { base.OnDropDown(e); Invalidate(); }
+        protected override void OnDropDown(EventArgs e) { base.OnDropDown(e); Invalidate(); Theme.RoundComboList(this); }
         protected override void OnDropDownClosed(EventArgs e) { base.OnDropDownClosed(e); Invalidate(); }
         protected override void OnSelectedIndexChanged(EventArgs e) { base.OnSelectedIndexChanged(e); Invalidate(); }
     }

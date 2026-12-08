@@ -12,7 +12,7 @@ namespace Konbini.Notes
     public partial class DocView
     {
         /// <summary>Asks a yes/no question about a board (delete a column or board). Tests replace it.</summary>
-        public static Func<string, bool> KanbanConfirm = q => MessageBox.Show(q, "Board", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+        public static Func<string, bool> KanbanConfirm = q => Theme.Message(q, "Board", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
 
         const TextFormatFlags KWrap = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.Left | TextFormatFlags.Top;
         const TextFormatFlags KLine = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.Left;

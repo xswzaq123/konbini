@@ -141,7 +141,7 @@ namespace Konbini
                 string why = BgModels.CannotRunReason(sModel);
                 if (why != null)
                 {
-                    MessageBox.Show(panel, why, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Theme.Message(panel, why, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     throw new OperationCanceledException();
                 }
                 if (sModel != BgModels.Standard)
@@ -157,7 +157,7 @@ namespace Konbini
                 }
                 if (sMode == BgMode.Image && sBgPath == null)
                 {
-                    MessageBox.Show(panel, "Choose a background image first, or pick another background.", "Konbini",
+                    Theme.Message(panel, "Choose a background image first, or pick another background.", "Konbini",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                     throw new OperationCanceledException();
                 }

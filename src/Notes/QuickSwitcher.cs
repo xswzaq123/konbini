@@ -8,7 +8,7 @@ using System.Windows.Forms;
 namespace Konbini.Notes
 {
     /// <summary>Ctrl+O: a small borderless popup to jump to a note by (fuzzy) name.</summary>
-    public class QuickSwitcher : Form
+    public class QuickSwitcher : ThemedForm
     {
         readonly List<string> all;
         readonly TextBox box;

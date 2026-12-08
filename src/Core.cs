@@ -379,7 +379,7 @@ namespace Konbini
             if (runBtn != null && !Busy) runTip.SetToolTip(runBtn, List.Items.Count == 0 ? "Add some " + noun + "s first" : null);
             var h = ItemsChanged; if (h != null) h(this, EventArgs.Empty);
         }
-        private readonly ToolTip runTip = new ToolTip();
+        private readonly ToolTip runTip = Theme.Tip();
 
         // Last column fills the visible width (excluding any vertical scrollbar) so the list never scrolls sideways.
         private void FitColumns()
@@ -1019,13 +1019,13 @@ namespace Konbini
 
         private void Run()
         {
-            if (List.Items.Count == 0) { MessageBox.Show(this, "Add some " + noun + "s first.", "Konbini"); return; }
+            if (List.Items.Count == 0) { Theme.Message(this, "Add some " + noun + "s first.", "Konbini"); return; }
             // BeforeRun may throw OperationCanceledException to abort (e.g. after telling the user what's missing).
             try { if (BeforeRun != null) BeforeRun(); } catch (OperationCanceledException) { return; }
             string dir = sameFolder.Checked ? null : outDir.Text.Trim();
             string sfx = suffix.Text;
             if (sfx.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-            { MessageBox.Show(this, "The file name suffix contains characters that aren't allowed in file names.", "Konbini"); return; }
+            { Theme.Message(this, "The file name suffix contains characters that aren't allowed in file names.", "Konbini"); return; }
             if (dir != null)
             {
                 try
@@ -1034,10 +1034,10 @@ namespace Konbini
                     string probe = Path.Combine(dir, ".konbini-write-test-" + Guid.NewGuid().ToString("N"));
                     File.WriteAllBytes(probe, new byte[0]); File.Delete(probe);
                 }
-                catch (Exception ex) { MessageBox.Show(this, "Can't save to the output folder:\n" + FriendlyError(ex), "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                catch (Exception ex) { Theme.Message(this, "Can't save to the output folder:\n" + FriendlyError(ex), "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             }
             if (WarnOnEmptySuffix && dir == null && string.IsNullOrEmpty(sfx) &&
-                MessageBox.Show(this, "No suffix is set, so originals with the same format will be overwritten. Continue?",
+                Theme.Message(this, "No suffix is set, so originals with the same format will be overwritten. Continue?",
                     "Konbini", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             allowOverwrite = WarnOnEmptySuffix && dir == null && string.IsNullOrEmpty(sfx);
             cancelRequested = false; closeWhenStopped = false;
@@ -1130,7 +1130,7 @@ namespace Konbini
                         if (cancelled && closeWhenStopped) { var form = FindForm(); if (form != null) form.Close(); return; }
                         string secs = " in " + (sw.ElapsedMilliseconds / 1000.0).ToString("0.0") + " s.";
                         status.Text = cancelled ? "Stopped." : error != null ? "Failed: " + error : "Done: " + result + secs;
-                        if (error != null) MessageBox.Show(this, error, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        if (error != null) Theme.Message(this, error, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         if (RunCompleted != null) RunCompleted(error == null && !cancelled ? 1 : 0, error != null ? 1 : 0, cancelled);
                     }));
                 }
@@ -1148,7 +1148,7 @@ namespace Konbini
 
         /// <summary>Wraps a TextBox so it can be as tall as the buttons beside it. Add the returned control to the layout
         /// instead of the box; the box keeps its events and text.</summary>
-        public static FramedInput Frame(TextBox tb) { return new FramedInput(tb); }
+        public static InputFrame Frame(TextBox tb) { return new InputFrame(tb); }
 
         /// <summary>Grey placeholder text shown while the box is empty.</summary>
         public static void Cue(TextBox tb, string cue)
