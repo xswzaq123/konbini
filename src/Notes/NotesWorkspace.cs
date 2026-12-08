@@ -260,11 +260,12 @@ namespace Konbini.Notes
             b.Tag = t; Theme.Apply(b);
         }
 
-        Button Tool(string text, string tip, Action act, FontStyle fs)
+        RoundButton Tool(string text, string tip, Action act, FontStyle fs)
         {
             var b = Theme.SecondaryButton(text);
             b.Font = new Font("Segoe UI", Theme.Pt(9.5f), fs); b.Margin = new Padding(0, 2, 4, 2);
-            b.AutoSize = false; b.Padding = Padding.Empty; b.Height = Theme.Px(28);
+            b.Kind = ButtonKind.Toolbar; b.Margin = new Padding(0, 2, Theme.Space(1), 2);
+            b.AutoSize = false; b.Padding = Padding.Empty; b.Height = Theme.CompactHeight;
             b.Width = Math.Max(32, TextRenderer.MeasureText(text, b.Font).Width + 18);
             if (act != null) b.Click += delegate { act(); editor.Focus(); };
             Theme.Tip().SetToolTip(b, tip);
