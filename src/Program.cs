@@ -8,8 +8,32 @@ namespace Konbini
 {
     static class Program
     {
+        // One Konbini per Windows user session. A second launch asks the first window to come forward and exits.
+        static readonly string InstanceName = @"Local\Konbini-single-instance";
+        internal static readonly int ShowMessage = RegisterWindowMessage("Konbini-show-window");
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern int RegisterWindowMessage(string name);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr w, IntPtr l);
+
         [STAThread]
         static void Main()
+        {
+            bool first;
+            using (var instance = new System.Threading.Mutex(true, InstanceName, out first))
+            {
+                if (!first)
+                {
+                    PostMessage((IntPtr)0xFFFF, ShowMessage, IntPtr.Zero, IntPtr.Zero);   // HWND_BROADCAST
+                    return;
+                }
+                Run();
+                GC.KeepAlive(instance);
+            }
+        }
+
+        static void Run()
         {
             Settings.Load();
             Theme.Refresh();
@@ -616,6 +640,19 @@ namespace Konbini
             }
             // Free the cleared thumbnails after the new page has painted, so it doesn't delay the switch.
             if (cleared) BeginInvoke((Action)Memory.CompactInBackground);
+        }
+
+        // Another launch of Konbini asked this window to come forward (see Program.Main).
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == Program.ShowMessage && m.Msg != 0)
+            {
+                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                Show(); Activate();
+                bool top = TopMost; TopMost = true; TopMost = top;   // Windows won't always let a background app take focus
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         private const int WM_SETREDRAW = 0x000B;
