@@ -391,13 +391,13 @@ namespace Konbini
         {
             DoubleBuffered = true;
             ResizeRedraw = true;
-            Padding = new Padding(14, 12, 14, 12);
+            Padding = new Padding(Theme.Space(4), Theme.Space(3), Theme.Space(4), Theme.Space(3));
         }
 
         public string Title
         {
             get { return title; }
-            set { title = value; Padding = new Padding(14, string.IsNullOrEmpty(value) ? 12 : 38, 14, 12); Invalidate(); }
+            set { title = value; Padding = new Padding(Theme.Space(4), string.IsNullOrEmpty(value) ? Theme.Space(3) : Theme.Px(40), Theme.Space(4), Theme.Space(3)); Invalidate(); }
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -412,7 +412,7 @@ namespace Konbini
                 g.DrawPath(pen, path);
             }
             if (!string.IsNullOrEmpty(title))
-                TextRenderer.DrawText(g, title.ToUpperInvariant(), Theme.Small, new Point(14, 14), Theme.Muted);
+                TextRenderer.DrawText(g, title.ToUpperInvariant(), Theme.Small, new Point(Theme.Space(4), Theme.Space(4)), Theme.Muted);
         }
     }
 

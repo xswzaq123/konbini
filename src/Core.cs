@@ -530,14 +530,14 @@ namespace Konbini
             Controls.Add(root);
 
             // Toolbar
-            var bar = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6) };
+            var bar = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, Theme.Space(2)) };
             var addFiles = addFilesBtn = Theme.SecondaryButton("Add images…");
             var addFolder = Theme.SecondaryButton("Add folder…");
             var remove = Theme.SecondaryButton("Remove selected");
             var clear = Theme.SecondaryButton("Clear");
             var listViewBtn = Theme.SecondaryButton("☰ List");
             var thumbViewBtn = Theme.SecondaryButton("▦ Thumbnails");
-            listViewBtn.Margin = new Padding(24, 3, 3, 3);
+            listViewBtn.Margin = new Padding(Theme.Space(5), 3, 3, 3);
             bar.Controls.AddRange(new Control[] { addFiles, addFolder, remove, clear, listViewBtn, thumbViewBtn });
             toolbarButtons.AddRange(new[] { addFiles, addFolder, remove, clear });
             root.Controls.Add(bar, 0, 0);

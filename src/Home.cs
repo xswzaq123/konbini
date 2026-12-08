@@ -227,7 +227,7 @@ namespace Konbini
             for (int i = 0; i < 4; i++) body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             // What was dropped, with the same toolbar as every tool: add, remove selected, clear, list/thumbnails.
-            staging = new BatchImagePanel("", new Panel()) { Accept = f => true, Suffix = "", WarnOnEmptySuffix = false, Margin = new Padding(0, 0, 0, 14), Visible = false };
+            staging = new BatchImagePanel("", new Panel()) { Accept = f => true, Suffix = "", WarnOnEmptySuffix = false, Margin = new Padding(0, 0, 0, Theme.Space(4)), Visible = false };
             staging.Noun = "file";
             staging.ShowListOnly();
             staging.ItemsChanged += delegate { StagingChanged(); };
@@ -235,11 +235,11 @@ namespace Konbini
             reanalyse.Tick += delegate { reanalyse.Stop(); AnalyseStaged(); };
             Disposed += delegate { reanalyse.Dispose(); };
 
-            zone = new DropZone { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 14) };
+            zone = new DropZone { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, Theme.Space(4)) };
             zone.Browse += delegate { BrowseFiles(); };
             zone.Dropped += paths => Analyse(paths);
 
-            runCard = new Card { Title = "", Dock = DockStyle.Top, Visible = false, Margin = new Padding(0, 0, 0, 14) };
+            runCard = new Card { Title = "", Dock = DockStyle.Top, Visible = false, Margin = new Padding(0, 0, 0, Theme.Space(4)) };
             var runLayout = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Margin = Padding.Empty };
             runLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             runText = new Label { AutoSize = true, Font = Theme.Bold, Margin = new Padding(2, 2, 0, 8) };
@@ -249,7 +249,7 @@ namespace Konbini
             openFolderBtn = Theme.PrimaryButton("Open folder");
             openToolBtn = Theme.SecondaryButton("Open in tool");
             doneBtn = Theme.SecondaryButton("Do something else");
-            foreach (var b in new[] { stopBtn, openFolderBtn, openToolBtn, doneBtn }) { b.Margin = new Padding(0, 0, 8, 0); runButtons.Controls.Add(b); }
+            foreach (var b in new[] { stopBtn, openFolderBtn, openToolBtn, doneBtn }) { b.Margin = new Padding(0, 0, Theme.Space(2), 0); runButtons.Controls.Add(b); }
             stopBtn.Click += delegate { if (runPanel != null) { runPanel.StopRun(); runText.Text = "Stopping after the files in progress…"; stopBtn.Enabled = false; } };
             openFolderBtn.Click += delegate { OpenFolder(); };
             openToolBtn.Click += delegate { if (HomeTool.Open != null && runTool != null) HomeTool.Open(runTool, runFiles ?? new List<string>()); };
@@ -542,7 +542,7 @@ namespace Konbini
         public SuggestionCard()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Size = new Size(260, 100); Margin = new Padding(0, 0, 12, 12); Cursor = Cursors.Hand; TabStop = true;
+            Size = new Size(260, 100); Margin = new Padding(0, 0, Theme.Space(3), Theme.Space(3)); Cursor = Cursors.Hand; TabStop = true;
             MouseEnter += delegate { over = true; Invalidate(); };
             MouseLeave += delegate { over = false; Invalidate(); };
             KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { if (main != null) main.PerformClick(); else OnClick(EventArgs.Empty); } };
@@ -559,7 +559,6 @@ namespace Konbini
         {
             Height = NeededHeight(Width); Cursor = Cursors.Default;
             main = Best ? Theme.PrimaryButton(mainText) : Theme.SecondaryButton(mainText);
-            main.Padding = new Padding(10, 3, 10, 3);
             main.Click += delegate { mainAction(); };
             Controls.Add(main);
             if (linkText != null)
