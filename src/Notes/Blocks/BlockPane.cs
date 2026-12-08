@@ -96,7 +96,7 @@ namespace Konbini.Notes
                         var tb = new TextBox { Dock = DockStyle.Fill, Text = (string)get(), Multiline = multi, AcceptsReturn = multi, ScrollBars = multi ? ScrollBars.Vertical : ScrollBars.None };
                         if (multi) row.Height = 100;
                         tb.TextChanged += delegate { if (building) return; set(multi ? tb.Text.Replace("\r\n", "\n") : tb.Text); Fire("t:" + key); };
-                        row.Controls.Add(tb); tb.BringToFront();
+                        row.Controls.Add(multi ? (Control)tb : Ui.Frame(tb)); row.Controls[row.Controls.Count - 1].BringToFront();
                         break;
                     }
                 case PropKind.Colour:

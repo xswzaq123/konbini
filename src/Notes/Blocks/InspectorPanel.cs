@@ -27,9 +27,9 @@ namespace Konbini.Notes
             Visible = false; Tag = "inspector";
             Padding = new Padding(1, 0, 0, 0);
             Pane = pane; Gallery = new BlockGalleryView();
-            var header = new Panel { Dock = DockStyle.Top, Height = Theme.Px(36), Padding = new Padding(Theme.Px(12), 0, Theme.Px(4), 0) };
+            var header = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight + Theme.Space(1), Padding = new Padding(Theme.Space(3), 0, Theme.Space(1), 0) };
             title = new Label { Dock = DockStyle.Fill, Font = Theme.Bold, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
-            close = new CloseButton { Dock = DockStyle.Right, Width = Theme.Px(32) };
+            close = new CloseButton { Dock = DockStyle.Right, Width = Theme.ControlHeight };
             close.Click += delegate { var h = CloseClicked; if (h != null) h(); };
             Theme.Tip().SetToolTip(close, "Close (Esc)");
             header.Controls.Add(title); header.Controls.Add(close);
