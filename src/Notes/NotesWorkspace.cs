@@ -318,8 +318,24 @@ namespace Konbini.Notes
             return IsDir(n) ? Rel(n) : Path.GetDirectoryName(Rel(n)) ?? "";
         }
 
+        readonly HashSet<string> boards = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        bool LooksLikeBoard(string rel)
+        {
+            try
+            {
+                using (var r = new StreamReader(vault.Full(rel)))
+                {
+                    var buf = new char[400]; int k = r.Read(buf, 0, buf.Length);
+                    return new string(buf, 0, Math.Max(0, k)).TrimStart().StartsWith("```konbini-kanban");
+                }
+            }
+            catch (Exception) { return false; }
+        }
+
         void RefreshTree()
         {
+            boards.Clear();
             var open = new HashSet<string>(AllNodes(tree.Nodes).Where(n => IsDir(n) && n.IsExpanded).Select(Rel), StringComparer.OrdinalIgnoreCase);
             tree.BeginUpdate();
             try
@@ -342,6 +358,7 @@ namespace Konbini.Notes
                 {
                     TreeNodeCollection coll; if (!dirs.TryGetValue(Path.GetDirectoryName(note) ?? "", out coll)) coll = tree.Nodes;
                     var n = new TreeNode(Path.GetFileNameWithoutExtension(note)) { Name = "note", Tag = note };
+                    if (LooksLikeBoard(note)) boards.Add(note);
                     coll.Add(n);
                 }
             }
@@ -415,9 +432,49 @@ namespace Konbini.Notes
                 }
                 g.SmoothingMode = oldMode;
             }
-            var tr = new Rectangle(cx + 12, y, Math.Max(1, w - (cx + 12) - 12), h);
+            int gs = Math.Max(12, (int)Math.Round(14 * g.DpiX / 96f));
+            DrawGlyph(g, new Rectangle(cx + 10, y + (h - gs) / 2, gs, gs), dir ? (n.IsExpanded ? 1 : 0) : boards.Contains(Rel(n)) ? 3 : 2, sel);
+            int tx = cx + 10 + gs + 6;
+            var tr = new Rectangle(tx, y, Math.Max(1, w - tx - 12), h);
             TextRenderer.DrawText(g, n.Text, dir ? Theme.Bold : Theme.Body, tr, sel ? Color.White : dir ? Theme.SidebarMuted : Theme.SidebarText,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        // kind: 0 folder, 1 open folder, 2 note, 3 board
+        static void DrawGlyph(Graphics g, Rectangle r, int kind, bool sel)
+        {
+            var old = g.SmoothingMode; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            Color c = sel ? Color.White : kind <= 1 ? Color.FromArgb(222, 175, 90) : Theme.SidebarMuted;
+            float x = r.X + 1, y = r.Y + 1, w = r.Width - 2, h = r.Height - 2, pw = Math.Max(1.2f, r.Width / 11f);
+            using (var pen = new Pen(c, pw) { LineJoin = System.Drawing.Drawing2D.LineJoin.Round })
+            using (var br = new SolidBrush(Color.FromArgb(70, c)))
+            using (var p = new System.Drawing.Drawing2D.GraphicsPath())
+            {
+                if (kind <= 1)
+                {
+                    float t = h * 0.22f, top = y + h * 0.15f;
+                    if (kind == 0) p.AddLines(new[] { new PointF(x, top + h * 0.7f), new PointF(x, top), new PointF(x + w * 0.4f, top), new PointF(x + w * 0.5f, top + t), new PointF(x + w, top + t), new PointF(x + w, top + h * 0.7f) });
+                    else p.AddLines(new[] { new PointF(x, top + h * 0.7f), new PointF(x, top), new PointF(x + w * 0.4f, top), new PointF(x + w * 0.5f, top + t), new PointF(x + w * 0.85f, top + t), new PointF(x + w * 0.85f, top + h * 0.7f), new PointF(x + w * 0.2f, top + h * 0.7f) });
+                    p.CloseFigure(); g.FillPath(br, p); g.DrawPath(pen, p);
+                    if (kind == 1) g.DrawLines(pen, new[] { new PointF(x + w * 0.2f, top + h * 0.7f), new PointF(x + w * 0.4f, top + t + h * 0.12f), new PointF(x + w, top + t + h * 0.12f), new PointF(x + w * 0.85f, top + h * 0.7f) });
+                }
+                else if (kind == 2)
+                {
+                    float fx = x + w * 0.15f, fw = w * 0.7f, f = fw * 0.35f;
+                    p.AddLines(new[] { new PointF(fx, y), new PointF(fx + fw - f, y), new PointF(fx + fw, y + f), new PointF(fx + fw, y + h), new PointF(fx, y + h) });
+                    p.CloseFigure(); g.DrawPath(pen, p);
+                    g.DrawLine(pen, fx + fw * 0.2f, y + h * 0.5f, fx + fw * 0.8f, y + h * 0.5f);
+                    g.DrawLine(pen, fx + fw * 0.2f, y + h * 0.72f, fx + fw * 0.65f, y + h * 0.72f);
+                }
+                else
+                {
+                    g.DrawRectangle(pen, x, y + h * 0.1f, w, h * 0.8f);
+                    g.DrawLine(pen, x + w / 3f, y + h * 0.1f, x + w / 3f, y + h * 0.9f);
+                    g.DrawLine(pen, x + w * 2 / 3f, y + h * 0.1f, x + w * 2 / 3f, y + h * 0.9f);
+                    g.FillRectangle(br, x + w / 3f, y + h * 0.1f, w / 3f, h * 0.45f);
+                }
+            }
+            g.SmoothingMode = old;
         }
 
         static IEnumerable<TreeNode> AllNodes(TreeNodeCollection c)
@@ -545,7 +602,7 @@ namespace Konbini.Notes
             titleLbl.Text = none ? "Notes" : Path.GetFileNameWithoutExtension(current);
             emptyLbl.Text = vault == null ? "Choose a folder to keep your notes in: click \"Choose a vault folder\" at the top of the sidebar.\nNotes are plain Markdown files, so they also open in Obsidian and other apps."
                 : "Pick a note in the sidebar, or click New note.";
-            if (none) { savedLbl.Text = vault == null ? "" : vault.Root; backlinks.Controls.Clear(); }
+            if (none) { savedLbl.Text = ""; backlinks.Controls.Clear(); }
         }
 
         public void Open(string rel)
@@ -563,7 +620,7 @@ namespace Konbini.Notes
             WriteLastNote(rel);
             UpdateWords();
             ShowEmpty();
-            savedLbl.Text = Path.GetDirectoryName(rel) ?? "";
+            savedLbl.Text = "";
             SelectCurrent();
             LoadBacklinks();
             SyncKind();

@@ -495,6 +495,17 @@ try {
     Check "after rename the tree still selects the open note" ($ws.CurrentRel -eq 'Roadmap.md' -and $ws.SelectedRel -eq 'Roadmap.md' -and $wtree.SelectedNode.Text -eq 'Roadmap')
     $ws.Open('Alpha 2.md'); Pump 100
     Check "reopening another note moves the selection" ($ws.SelectedRel -eq 'Alpha 2.md')
+    $sl = $ws.GetType().GetField('savedLbl', $NI).GetValue($ws)
+    Check "savedLbl shows no vault or folder path after Open" ($sl.Text -notlike "*$root*" -and $sl.Text -notmatch '\\')
+    $nbox = $form.GetType().GetField('nav', $NI).GetValue($form); $tsd = $form.GetType().GetField('toolSide', $NI).GetValue($form)
+    $swm = $form.GetType().GetMethod('SwitchWorkspace', $NI); $okSw = $true
+    for ($i = 0; $i -lt 10; $i++) {
+      $swm.Invoke($form, @($false)) | Out-Null; Pump 30
+      if (-not ($nbox.Visible -and -not $ws.Sidebar.Visible)) { $okSw = $false }
+      $swm.Invoke($form, @($true)) | Out-Null; Pump 30
+      if (-not ($ws.Sidebar.Visible -and -not $nbox.Visible -and $ws.View.Parent -ne $null)) { $okSw = $false }
+    }
+    Check "switching Tools/Notes 10 times leaves the right controls visible" $okSw
     $PromptT.GetField('AutoAnswer').SetValue($null, $null)
     Check "tree is owner-drawn with no native selection" ($wtree.DrawMode -eq 'OwnerDrawAll' -and -not $wtree.ShowPlusMinus)
     $ed = $ws.GetType().GetField('editor', $NI).GetValue($ws); $ed.InsertText('Hello'); $ws.Flush()

@@ -154,6 +154,12 @@ namespace Konbini
         /// <summary>Swaps the sidebar between Tools and Notes. Each keeps its own page: Tools returns to the last tool.</summary>
         private void SwitchWorkspace(bool toNotes)
         {
+            FreezeForm();
+            try { SwitchWorkspaceCore(toNotes); } finally { ThawForm(); }
+        }
+
+        private void SwitchWorkspaceCore(bool toNotes)
+        {
             if (toNotes == inNotes) { if (toNotes && notes != null) ShowPage(notes.View); wsSwitch.NotesSelected = inNotes; return; }
             if (toNotes && !Settings.IsEnabled(Settings.NotesName)) { wsSwitch.NotesSelected = false; return; }
             if (toNotes && BlockedByRun()) { wsSwitch.NotesSelected = false; return; }
@@ -614,7 +620,26 @@ namespace Konbini
             foreach (Control x in c.Controls) { yield return x; foreach (var y in Descendants(x)) yield return y; }
         }
 
+        // Whole-form freeze (nestable): sidebar and content change together and are painted once at the end.
+        private int freezeDepth;
+        private void FreezeForm()
+        {
+            if (freezeDepth++ == 0 && IsHandleCreated) SendMessage(Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
+        }
+        private void ThawForm()
+        {
+            if (--freezeDepth != 0 || !IsHandleCreated) return;
+            SendMessage(Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
+            RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        }
+
         private void ShowSettings()
+        {
+            FreezeForm();
+            try { ShowSettingsCore(); } finally { ThawForm(); }
+        }
+
+        private void ShowSettingsCore()
         {
             if (settingsView == null) { settingsView = Page("Settings", "Saved automatically.", new SettingsView()); Theme.Apply(settingsView); }
             currentTool = null;
@@ -633,23 +658,16 @@ namespace Konbini
                     if (!p.Busy && p.Files.Length > 0) { p.ClearFiles(); cleared = true; }
             // Freeze painting of the content area while pages swap and lay out, then paint the finished page once.
             // Without this, every child control repaints step by step and the switch visibly flickers.
-            bool frozen = content.IsHandleCreated;
-            if (frozen) SendMessage(content.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
+            FreezeForm();
             try
             {
                 content.SuspendLayout();
                 content.Controls.Clear();
                 content.Controls.Add(view);
                 content.ResumeLayout(true);
+                PerformLayout();
             }
-            finally
-            {
-                if (frozen)
-                {
-                    SendMessage(content.Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
-                    RedrawWindow(content.Handle, IntPtr.Zero, IntPtr.Zero, RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
-                }
-            }
+            finally { ThawForm(); }
             // Free the cleared thumbnails after the new page has painted, so it doesn't delay the switch.
             if (cleared) BeginInvoke((Action)Memory.CompactInBackground);
         }
