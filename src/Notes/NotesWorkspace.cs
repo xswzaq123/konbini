@@ -1050,6 +1050,10 @@ namespace Konbini.Notes
             fitting = true;
             try
             {
+                // The editor may sit inside a slim-scrollbar host; position whatever is the page's direct child.
+                Control ed = editor;
+                while (ed != null && ed.Parent != page) ed = ed.Parent;
+                if (ed == null || inspector.Parent != page || splitter.Parent != page) return;
                 bool show = inspector.Visible;
                 bool overlay = page.ClientSize.Width < Theme.Px(720);
                 int w = InspectorPanel.ScaledWidth(Settings.NotesInspectorWidth);
@@ -1058,7 +1062,7 @@ namespace Konbini.Notes
                 {
                     w = Math.Max(Theme.Px(200), Math.Min(w, page.ClientSize.Width - Theme.Px(40)));
                     if (inspector.Dock != DockStyle.None) inspector.Dock = DockStyle.None;
-                    if (show) inspector.Bounds = new Rectangle(editor.Right - w, editor.Top, w, Math.Max(10, editor.Height));
+                    if (show) inspector.Bounds = new Rectangle(ed.Right - w, ed.Top, w, Math.Max(10, ed.Height));
                     if (page.Controls.GetChildIndex(inspector) != 0) inspector.BringToFront();
                     overlayMode = true;
                 }
@@ -1067,7 +1071,7 @@ namespace Konbini.Notes
                     if (overlayMode || inspector.Dock != DockStyle.Right)
                     {
                         inspector.Dock = DockStyle.Right;
-                        page.Controls.SetChildIndex(editor, 0); page.Controls.SetChildIndex(splitter, 1); page.Controls.SetChildIndex(inspector, 2);
+                        page.Controls.SetChildIndex(ed, 0); page.Controls.SetChildIndex(splitter, 1); page.Controls.SetChildIndex(inspector, 2);
                         overlayMode = false;
                     }
                     if (inspector.Width != w) inspector.Width = w;

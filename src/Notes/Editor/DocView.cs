@@ -93,7 +93,7 @@ namespace Konbini.Notes
         {
             get
             {
-                if (typing != null) return typing;
+                if (typing != null && !HasSelection) return typing;   // a selection shows its own style
                 var b = doc.Blocks[SelStart.Block];
                 if (!b.IsText || b.Styles.Count == 0) return TextStyle.Plain;
                 int i = HasSelection ? SelStart.Offset : Math.Max(0, caret.Offset - 1);
@@ -973,7 +973,7 @@ namespace Konbini.Notes
             Edited(false);
         }
 
-        public void SelectAll() { anchor = new DocPos(0, 0); var last = doc.Blocks.Count - 1; caret = new DocPos(last, doc.Blocks[last].Text.Length); Invalidate(); FireSelection(); }
+        public void SelectAll() { typing = null; anchor = new DocPos(0, 0); var last = doc.Blocks.Count - 1; caret = new DocPos(last, doc.Blocks[last].Text.Length); Invalidate(); FireSelection(); }
 
         /// <summary>The link under the caret (or selection start), if any.</summary>
         public string LinkAtCaret
