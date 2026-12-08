@@ -29,7 +29,7 @@ namespace Konbini
             var scale = combo(80); scale.Items.AddRange(new object[] { "2×", "3×", "4×" });
             var codec = combo(170); codec.Items.AddRange(new object[] { "H.264 (most compatible)", "H.265 (smaller files)" });
             var crf = Ui.Num(12, 30, 18, 60);
-            var preview = new Button { Text = "Preview a frame…", AutoSize = true, Margin = new Padding(0, 6, 6, 0) };
+            var preview = Theme.SecondaryButton("Preview a frame…"); preview.Margin = new Padding(0, 6, 6, 0);
             var estimate = Theme.MutedLabel(""); estimate.MaximumSize = new Size(440, 0);
 
             // AI needs a graphics card to be practical; without one, start in Fast mode (the user can still pick AI).
