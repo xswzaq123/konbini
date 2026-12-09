@@ -99,7 +99,7 @@ namespace Konbini.Upscale
         [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX m);
 
         /// <summary>Runs a single-input model; returns the named float output, flattened.</summary>
-        public static float[] Run(LearningModelSession session, string input, long[] shape, float[] data, string output)
+        public static float[] Run(LearningModelSession session, string input, long[] shape, float[] data, string output, float[] reuse = null)
         {
             var binding = new LearningModelBinding(session);
             using (var inTensor = TensorFloat.CreateFromArray(shape, data))
@@ -122,7 +122,7 @@ namespace Konbini.Upscale
                     try
                     {
                         var tensor = (TensorFloat)result.Outputs[output];
-                        float[] fast = CopyOut(tensor);
+                        float[] fast = CopyOut(tensor, reuse);
                         if (fast != null) return fast;
                         // Fallback: element by element (each read is a COM call, so this is much slower).
                         var view = tensor.GetAsVectorView();
@@ -141,7 +141,7 @@ namespace Konbini.Upscale
         private unsafe interface IMemoryBufferByteAccess { void GetBuffer(out byte* buffer, out uint capacity); }
 
         /// <summary>Copies the whole tensor in one block through its CPU buffer; null if Windows won't expose it.</summary>
-        private static unsafe float[] CopyOut(TensorFloat t)
+        private static unsafe float[] CopyOut(TensorFloat t, float[] reuse)
         {
             try
             {
@@ -150,7 +150,7 @@ namespace Konbini.Upscale
                     byte* p; uint cap;
                     ((IMemoryBufferByteAccess)r).GetBuffer(out p, out cap);
                     if (p == null || cap == 0) return null;
-                    var arr = new float[cap / 4];
+                    var arr = reuse != null && reuse.Length == cap / 4 ? reuse : new float[cap / 4];   // a caller-owned buffer avoids a large allocation per call
                     System.Runtime.InteropServices.Marshal.Copy((IntPtr)p, arr, 0, arr.Length);
                     return arr;
                 }

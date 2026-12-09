@@ -445,6 +445,8 @@ namespace Konbini
         private static bool CanDrop { get { return Thread.CurrentThread.GetApartmentState() == ApartmentState.STA; } }
         public string DetailsHeader { set { List.Columns[1].Text = value; List.Columns[1].Width = 200; List.Columns[1].Tag = 200; FitColumns(); } }
         public string[] Files { get { return files.ToArray(); } }
+        /// <summary>How many files are in the batch (no array copy).</summary>
+        public int Count { get { return files.Count; } }
         /// <summary>Files in the order shown in the list.</summary>
         public string[] OrderedFiles { get { return List.Items.Cast<ListViewItem>().Select(i => (string)i.Tag).ToArray(); } }
 

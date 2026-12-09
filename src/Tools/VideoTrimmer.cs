@@ -407,7 +407,7 @@ namespace Konbini
         private class VideoView : Control
         {
             private readonly object gate = new object();
-            private byte[] pending; private int pw, ph;
+            private byte[] pending; private bool hasPending; private int pw, ph;   // one frame buffer, reused; hasPending = a newer frame than the bitmap
             private Bitmap bmp;
             private int invalidatePosted;
 
@@ -480,7 +480,7 @@ namespace Konbini
 
             public void Clear(int w, int h)
             {
-                lock (gate) { pending = null; pw = w; ph = h; }
+                lock (gate) { hasPending = false; pw = w; ph = h; }
                 if (bmp != null) { bmp.Dispose(); bmp = null; }
                 Invalidate();
             }
@@ -491,7 +491,7 @@ namespace Konbini
                 lock (gate)
                 {
                     if (pending == null || pending.Length != buf.Length) pending = new byte[buf.Length];
-                    Buffer.BlockCopy(buf, 0, pending, 0, buf.Length); pw = w; ph = h;
+                    Buffer.BlockCopy(buf, 0, pending, 0, buf.Length); pw = w; ph = h; hasPending = true;
                 }
                 if (Interlocked.Exchange(ref invalidatePosted, 1) == 0 && IsHandleCreated)
                 {
@@ -506,13 +506,13 @@ namespace Konbini
                 g.Clear(Color.Black);
                 lock (gate)
                 {
-                    if (pending != null)
+                    if (hasPending && pending != null)
                     {
                         if (bmp == null || bmp.Width != pw || bmp.Height != ph) { if (bmp != null) bmp.Dispose(); bmp = new Bitmap(pw, ph, PixelFormat.Format32bppRgb); }
                         var d = bmp.LockBits(new Rectangle(0, 0, pw, ph), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
                         try { for (int y = 0; y < ph; y++) System.Runtime.InteropServices.Marshal.Copy(pending, y * pw * 4, d.Scan0 + y * d.Stride, pw * 4); }
                         finally { bmp.UnlockBits(d); }
-                        pending = null;
+                        hasPending = false;
                     }
                 }
                 if (bmp == null) return;

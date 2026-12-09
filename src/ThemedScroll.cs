@@ -202,8 +202,7 @@ namespace Konbini
                 if (!GetScrollInfo(h, 1, ref si)) { if (Bar.Visible) Bar.Visible = false; return; }
                 Bar.SetState(si.nMax - si.nMin + 1, (int)si.nPage, si.nPos - si.nMin);
                 if (!Bar.Visible) { Bar.Visible = true; }
-                if (Controls.GetChildIndex(Bar) != 0) Controls.SetChildIndex(Bar, 0);
-                Bar.Invalidate();
+                if (Controls.GetChildIndex(Bar) != 0) Controls.SetChildIndex(Bar, 0);   // SetState repaints the bar only when its state changed
             }
             finally { syncing = false; }
         }

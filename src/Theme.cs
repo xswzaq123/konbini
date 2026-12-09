@@ -349,11 +349,24 @@ namespace Konbini
             object seen;
             if (!scrollHooked.TryGetValue(c, out seen))
             {
-                scrollHooked.Add(c, null);
-                EventHandler again = delegate { if (c.IsHandleCreated) try { SetWindowTheme(c.Handle, IsDark ? "DarkMode_Explorer" : null, null); } catch { } };
-                c.HandleCreated += again; c.BackColorChanged += again; c.SizeChanged += again;
+                var st = new SbState();
+                scrollHooked.Add(c, st);
+                seen = st;
+                // SetWindowTheme only when the theme (or the window handle) changed, not on every size tick.
+                EventHandler again = delegate { ApplySb(c, st); };
+                c.HandleCreated += delegate { st.Applied = false; ApplySb(c, st); };
+                c.BackColorChanged += again; c.SizeChanged += again;
             }
-            if (c.IsHandleCreated) try { SetWindowTheme(c.Handle, IsDark ? "DarkMode_Explorer" : null, null); } catch { }
+            ApplySb(c, (SbState)seen);
+        }
+
+        private class SbState { public bool Applied, Dark; }
+
+        private static void ApplySb(Control c, SbState st)
+        {
+            if (!c.IsHandleCreated) return;
+            if (st.Applied && st.Dark == IsDark) return;
+            try { SetWindowTheme(c.Handle, IsDark ? "DarkMode_Explorer" : null, null); st.Applied = true; st.Dark = IsDark; } catch { }
         }
 
         /// <summary>Gives a Dock=Fill scrollable control (panel, list, tree, multi-line text box) the slim themed scrollbar in place of

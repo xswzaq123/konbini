@@ -298,13 +298,14 @@ namespace Konbini
         // The list changed (drop, add, remove selected, clear): resize the page and refresh suggestions shortly after.
         private void StagingChanged()
         {
-            bool any = staging.Files.Length > 0;
+            bool any = staging.Count > 0;
             body.RowStyles[0].Height = any ? ZoneShort : ZoneTall;
             body.RowStyles[1].Height = any ? ListHeight : 0;
             staging.Visible = any;
             zone.Compact = any;
             // ItemsChanged also fires as thumbnails and sizes arrive; only a different set of files needs re-analysis
             // (each analysis opens every file).
+            if (analysedSet != null && analysedSet.Count != staging.Count) analysedSet = null;   // different size: no need to compare contents
             var now = new HashSet<string>(staging.Files, StringComparer.OrdinalIgnoreCase);
             if (analysedSet != null && analysedSet.SetEquals(now)) return;
             analysedSet = now;
@@ -504,6 +505,9 @@ namespace Konbini
 
         protected override void OnLayout(LayoutEventArgs e) { base.OnLayout(e); Place(); }
 
+        private Font bigFont; private float bigFontPt;
+        protected override void Dispose(bool disposing) { if (disposing && bigFont != null) { bigFont.Dispose(); bigFont = null; } base.Dispose(disposing); }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -520,9 +524,10 @@ namespace Konbini
                     new Rectangle(0, 0, Width, Height), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
                 return;
             }
-            using (var big = new Font("Segoe UI Semibold", Theme.Pt(15f)))
-                TextRenderer.DrawText(g, hot ? "Drop to see what you can do" : "Drop files or folders here", big,
-                    new Rectangle(0, Height / 2 - Theme.Px(52), Width, Theme.Px(34)), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            float bigPt = Theme.Pt(15f);
+            if (bigFont == null || bigFontPt != bigPt) { if (bigFont != null) bigFont.Dispose(); bigFont = new Font("Segoe UI Semibold", bigPt); bigFontPt = bigPt; }
+            TextRenderer.DrawText(g, hot ? "Drop to see what you can do" : "Drop files or folders here", bigFont,
+                new Rectangle(0, Height / 2 - Theme.Px(52), Width, Theme.Px(34)), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             TextRenderer.DrawText(g, "Images, videos, documents, audio, archives… Konbini suggests the right tool.", Theme.Body,
                 new Rectangle(0, Height / 2 - Theme.Px(52) + Theme.Px(34) + 2, Width, Theme.Px(24)), Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
@@ -572,12 +577,16 @@ namespace Konbini
         }
 
         const int ReasonTop = 34;
+        private int reasonCacheW = -1, reasonCacheH; private string reasonCacheText; private Font reasonCacheFont;
 
         private int ReasonHeight(int width)
         {
             if (string.IsNullOrEmpty(Reason)) return 0;
-            return TextRenderer.MeasureText(Reason, Theme.Body, new Size(Math.Max(40, width - 28), int.MaxValue),
+            if (reasonCacheW == width && reasonCacheText == Reason && reasonCacheFont == Theme.Body) return reasonCacheH;   // measured once per width (painted often)
+            reasonCacheH = TextRenderer.MeasureText(Reason, Theme.Body, new Size(Math.Max(40, width - 28), int.MaxValue),
                 TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height;
+            reasonCacheW = width; reasonCacheText = Reason; reasonCacheFont = Theme.Body;
+            return reasonCacheH;
         }
 
         /// <summary>The height that shows the heading, the whole description, the file count and the buttons at this width.</summary>
@@ -602,7 +611,12 @@ namespace Konbini
             var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
             Color fill = over && main == null ? Theme.Hover : Theme.Card;
-            if (link != null) { link.BackColor = fill; link.LinkColor = Theme.Accent; link.ActiveLinkColor = Theme.AccentHover; }
+            if (link != null)
+            {   // assign only on change: setting a colour invalidates the link, which would repaint it on every card paint
+                if (link.BackColor != fill) link.BackColor = fill;
+                if (link.LinkColor != Theme.Accent) link.LinkColor = Theme.Accent;
+                if (link.ActiveLinkColor != Theme.AccentHover) link.ActiveLinkColor = Theme.AccentHover;
+            }
             var r = new RectangleF(1, 1, Width - 3, Height - 3);
             using (var path = Theme.RoundRect(r, 10))
             {

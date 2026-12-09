@@ -193,20 +193,39 @@ namespace Konbini.Notes
             return all.Where(n => Path.GetFileName(n).Equals(name, StringComparison.OrdinalIgnoreCase)).OrderBy(n => n.Length).FirstOrDefault();
         }
 
+        static string ResolveIn(string target, HashSet<string> exactSet, Dictionary<string, string> byName)
+        {
+            if (string.IsNullOrEmpty(target)) return null;
+            target = target.Split('#')[0].Replace('/', '\\').Trim();
+            if (!target.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) target += ".md";
+            string exact;
+            if (exactSet.Contains(target)) return target;
+            return byName.TryGetValue(Path.GetFileName(target), out exact) ? exact : null;
+        }
+
         static readonly Regex WikiRx = new Regex(@"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]");
 
         /// <summary>Notes that link to this one with [[Name]]. Reads files, so call it off the UI thread.</summary>
-        public List<string> Backlinks(string rel)
+        public List<string> Backlinks(string rel, Func<bool> stale = null)
         {
             var result = new List<string>();
             var all = Notes();
+            // Name index built once: exact paths, and for each file name the shortest path (what Resolve picks).
+            var exactSet = new HashSet<string>(all, StringComparer.OrdinalIgnoreCase);
+            var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var n in all)
             {
+                var fn = Path.GetFileName(n); string cur;
+                if (!byName.TryGetValue(fn, out cur) || n.Length < cur.Length) byName[fn] = n;
+            }
+            foreach (var n in all)
+            {
+                if (stale != null && stale()) return result;
                 if (n.Equals(rel, StringComparison.OrdinalIgnoreCase)) continue;
                 string text; try { text = Read(n); } catch { continue; }
                 foreach (Match m in WikiRx.Matches(text))
                 {
-                    var hit = Resolve(m.Groups[1].Value, all);
+                    var hit = ResolveIn(m.Groups[1].Value, exactSet, byName);
                     if (hit != null && hit.Equals(rel, StringComparison.OrdinalIgnoreCase)) { result.Add(n); break; }
                 }
             }
@@ -216,12 +235,13 @@ namespace Konbini.Notes
         public class Hit { public string Note; public int Line; public string Text; }
 
         /// <summary>Notes whose name or text contains the query (case ignored), up to max hits. Off the UI thread.</summary>
-        public List<Hit> Search(string query, int max = 200)
+        public List<Hit> Search(string query, int max = 200, Func<bool> stale = null)
         {
             var hits = new List<Hit>();
             if (string.IsNullOrWhiteSpace(query)) return hits;
             foreach (var n in Notes())
             {
+                if (stale != null && stale()) return hits;
                 if (Path.GetFileNameWithoutExtension(n).IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0) hits.Add(new Hit { Note = n, Line = -1, Text = "" });
                 string text; try { text = Read(n); } catch { continue; }
                 var lines = text.Split('\n');

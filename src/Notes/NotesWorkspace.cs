@@ -736,7 +736,7 @@ namespace Konbini.Notes
             ThreadPool.QueueUserWorkItem(delegate
             {
                 List<Vault.Hit> found;
-                try { found = v.Search(q, 200); } catch (Exception) { found = new List<Vault.Hit>(); }
+                try { found = v.Search(q, 200, () => gen != searchGen || Sidebar.IsDisposed); } catch (Exception) { found = new List<Vault.Hit>(); }
                 if (Sidebar.IsDisposed) return;
                 try
                 {
@@ -891,13 +891,15 @@ namespace Konbini.Notes
             return false;
         }
 
+        int backlinkGen;
+
         void LoadBacklinks()
         {
             backlinks.Controls.Clear();
-            var v = vault; var rel = current;
+            var v = vault; var rel = current; int myGen = ++backlinkGen;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                List<string> links; try { links = v.Backlinks(rel); } catch (Exception) { return; }
+                List<string> links; try { links = v.Backlinks(rel, () => myGen != backlinkGen); } catch (Exception) { return; }
                 if (View.IsDisposed) return;
                 try
                 {

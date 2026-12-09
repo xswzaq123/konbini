@@ -246,7 +246,13 @@ namespace Konbini
             BeginInvoke((Action)Memory.CompactInBackground);
         }
 
-        private void OnSettingsChanged(object s, EventArgs e) { ApplyTheme(); ApplyToolSettings(); ApplyWorkspaceSettings(); }
+        private bool? appliedDark;   // the theme the window was last coloured for
+        private void OnSettingsChanged(object s, EventArgs e)
+        {
+            // Recolouring every page is expensive; only do it when the theme itself changed (tool toggles, favourites etc. also raise Changed).
+            if (appliedDark != Theme.IsDark) ApplyTheme();
+            ApplyToolSettings(); ApplyWorkspaceSettings();
+        }
 
         /// <summary>Turned-off tools leave the sidebar and Home, and a page already built for one is disposed, so it
         /// holds no memory, thumbnails or workers. Turning one back on builds it fresh the next time it's opened.</summary>
@@ -269,6 +275,7 @@ namespace Konbini
 
         private void ApplyTheme()
         {
+            appliedDark = Theme.IsDark;
             SuspendLayout();
             BackColor = Theme.Bg;
             sidebar.BackColor = nav.BackColor = searchBox.BackColor = Theme.Sidebar;

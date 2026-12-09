@@ -318,14 +318,17 @@ namespace Konbini.Notes
         {
             if (TextWidth != layoutWidth) { layoutWidth = TextWidth; }
             int y = PadTop;
-            var live = new HashSet<Block>();
             for (int i = 0; i < doc.Blocks.Count; i++)
             {
                 var L = LayoutBlock(doc.Blocks[i], i);
                 y += L.SpaceAbove; L.Top = y; y += L.Height;
-                live.Add(doc.Blocks[i]);
             }
-            foreach (var dead in layouts.Keys.Where(k => !live.Contains(k)).ToList()) layouts.Remove(dead);
+            // Every block has exactly one layout unless some block was removed: only then look for stale entries (this runs on every paint).
+            if (layouts.Count != doc.Blocks.Count)
+            {
+                var live = new HashSet<Block>(doc.Blocks);
+                foreach (var dead in layouts.Keys.Where(k => !live.Contains(k)).ToList()) layouts.Remove(dead);
+            }
             totalHeight = y + PadBottom;
             var want = new Size(0, totalHeight);
             if (AutoScrollMinSize != want) AutoScrollMinSize = want;
@@ -1066,7 +1069,7 @@ namespace Konbini.Notes
             if (blocks.Count == 1 && blocks[0].Kind == BlockKind.Paragraph && !md.Contains("\n\n"))
             {
                 var p = blocks[0];
-                for (int k = 0; k < p.Text.Length; k++) { cur.Text = cur.Text.Insert(caret.Offset + k, p.Text[k].ToString()); cur.Styles.Insert(caret.Offset + k, p.Styles[k]); }
+                cur.Text = cur.Text.Insert(caret.Offset, p.Text); cur.Styles.InsertRange(caret.Offset, p.Styles);   // one insert, not one per character
                 cur.Touch();
                 caret = anchor = new DocPos(caret.Block, caret.Offset + p.Text.Length);
                 Edited(); return;
@@ -1276,7 +1279,14 @@ namespace Konbini.Notes
         int BlockAtY(int clientY)
         {
             int y = clientY - ScrollPos.Y;
-            for (int i = 0; i < doc.Blocks.Count; i++) { var bl = L(i); if (y >= bl.Top && y < bl.Top + bl.Height) return i; }
+            int lo = 0, hi = doc.Blocks.Count - 1;   // block tops grow with the index: binary search
+            while (lo <= hi)
+            {
+                int mid = (lo + hi) / 2; var bl = L(mid);
+                if (y < bl.Top) hi = mid - 1;
+                else if (y >= bl.Top + bl.Height) lo = mid + 1;
+                else return mid;
+            }
             return -1;
         }
 

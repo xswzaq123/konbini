@@ -97,6 +97,8 @@ namespace Konbini.Upscale
             {
                 int tilesX = (w + Tile - 1) / Tile, tilesY = (h + Tile - 1) / Tile, done = 0, total = tilesX * tilesY;
                 var input = new float[3 * In * In];
+                var tileBuf = new float[3 * Out * Out];      // reused by every tile
+                var ilv = new float[Out * Out * 4];
                 int scaled = Out * scale / Native, keep0 = Margin * scale; // after downscaling to the target scale
                 {
                     for (int ty = 0; ty < tilesY; ty++)
@@ -113,12 +115,12 @@ namespace Konbini.Upscale
                                     input[o] = srcPx[si + 2] / 255f; input[In * In + o] = srcPx[si + 1] / 255f; input[2 * In * In + o] = srcPx[si] / 255f;
                                 }
                             }
-                            float[] tile = Run(input);                 // planar RGB, Out x Out, 0..1
+                            float[] tile = Run(input, tileBuf);                 // planar RGB, Out x Out, 0..1
                             float[] bgra;                               // interleaved B,G,R,A(=255) * 255, scaled x scaled
-                            if (scale == Native) bgra = Interleave(tile, Out);
+                            if (scale == Native) bgra = Interleave(tile, Out, ilv);
                             else
                             {
-                                var full = Interleave(tile, Out);
+                                var full = Interleave(tile, Out, ilv);
                                 bgra = Lanczos.Pass(Lanczos.Pass(full, Out, Out, scaled, true), scaled, Out, scaled, false);
                             }
                             // Copy the tile's centre into the output.
@@ -147,19 +149,19 @@ namespace Konbini.Upscale
                 throw new InvalidOperationException("The result would be " + ow + "×" + oh + ", which is too large. Choose a smaller scale.");
         }
 
-        private static float[] Run(float[] input)
+        private static float[] Run(float[] input, float[] reuse)
         {
             lock (gate)
             {
                 EnsureLoaded();
                 if (session == null) throw new InvalidOperationException(loadError);
-                return WinMl.Run(session, "input", new long[] { 1, 3, In, In }, input, "output");
+                return WinMl.Run(session, "input", new long[] { 1, 3, In, In }, input, "output", reuse);
             }
         }
 
-        private static float[] Interleave(float[] planar, int n)
+        private static float[] Interleave(float[] planar, int n, float[] d)
         {
-            var d = new float[n * n * 4]; int plane = n * n;
+            int plane = n * n;
             for (int i = 0; i < plane; i++)
             {
                 d[i * 4] = planar[2 * plane + i] * 255f; d[i * 4 + 1] = planar[plane + i] * 255f; d[i * 4 + 2] = planar[i] * 255f; d[i * 4 + 3] = 255f;

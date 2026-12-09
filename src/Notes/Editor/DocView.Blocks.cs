@@ -49,12 +49,18 @@ namespace Konbini.Notes
             }
         }
 
+        // Images that failed to decode, with the file's write time then: not retried (on every paint) until the file changes.
+        readonly Dictionary<string, DateTime> blockImageFailed = new Dictionary<string, DateTime>();
+
         Bitmap LoadBlockImage(string rel)
         {
             Bitmap bmp;
             if (blockImages.TryGetValue(rel, out bmp)) return bmp;
             string full = ImagePath == null ? null : ImagePath(rel);
             if (full == null || !File.Exists(full)) return null;
+            DateTime stamp = DateTime.MinValue, failedAt;
+            try { stamp = File.GetLastWriteTimeUtc(full); } catch (Exception) { }
+            if (blockImageFailed.TryGetValue(rel, out failedAt) && failedAt == stamp) return null;
             try
             {
                 using (var fs = File.OpenRead(full))
@@ -67,7 +73,7 @@ namespace Konbini.Notes
                 blockImages[rel] = bmp;
                 return bmp;
             }
-            catch (Exception) { return null; }
+            catch (Exception) { blockImageFailed[rel] = stamp; return null; }
         }
 
         HLay HtmlLay(Block b, int width)
@@ -89,7 +95,7 @@ namespace Konbini.Notes
         {
             hlay.Clear();
             foreach (var b in blockImages.Values) if (b != null) b.Dispose();
-            blockImages.Clear();
+            blockImages.Clear(); blockImageFailed.Clear();
             bdragFrom = -1; bpress = false;
         }
 
@@ -100,7 +106,7 @@ namespace Konbini.Notes
         }
 
         /// <summary>The note's image files changed (one was added): forget cached pictures.</summary>
-        public void RefreshBlockImages() { foreach (var b in blockImages.Values) if (b != null) b.Dispose(); blockImages.Clear(); hlay.Clear(); layouts.Clear(); Relayout(); Invalidate(); }
+        public void RefreshBlockImages() { foreach (var b in blockImages.Values) if (b != null) b.Dispose(); blockImages.Clear(); blockImageFailed.Clear(); hlay.Clear(); layouts.Clear(); Relayout(); Invalidate(); }
 
         // ================= painting =================
 
