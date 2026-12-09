@@ -75,7 +75,8 @@ namespace Konbini.Deps
                         try { dlg.BeginInvoke((Action)(() => { cts.Cancel(); dlg.Close(); })); } catch (InvalidOperationException) { }
                     }) { IsBackground = true, Name = "dep-install" }.Start();
                 };
-                dlg.ShowDialog(owner);
+                try { dlg.ShowDialog(owner); }
+                finally { title.Font.Dispose(); cts.Dispose(); }
             }
             if (error != null)
             {

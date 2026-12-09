@@ -26,10 +26,22 @@ namespace Konbini.Notes
         public static float LineHeight(float fs) { return fs * 1.25f; }
 
         /// <summary>Size of a text item's text (px), without padding.</summary>
+        static readonly System.Collections.Generic.Dictionary<float, Font> textFonts = new System.Collections.Generic.Dictionary<float, Font>();
+        /// <summary>One shared font per pixel size (text items repaint often).</summary>
+        static Font TextFont(float fs)
+        {
+            lock (textFonts)
+            {
+                Font f;
+                if (!textFonts.TryGetValue(fs, out f)) textFonts[fs] = f = new Font("Segoe UI", fs, FontStyle.Regular, GraphicsUnit.Pixel);
+                return f;
+            }
+        }
+
         public static SizeF MeasureText(string text, float fs)
         {
+            var f = TextFont(fs);
             using (var g = Graphics.FromImage(measureBmp))
-            using (var f = new Font("Segoe UI", fs, FontStyle.Regular, GraphicsUnit.Pixel))
             using (var sf = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoWrap })
             {
                 float w = 0; var lines = (text ?? "").Split('\n');
@@ -124,7 +136,7 @@ namespace Konbini.Notes
                             var cen = DrawModel.Centre(it);
                             if (Math.Abs(it.Rot) > 0.05f) { g.TranslateTransform(cen.X, cen.Y); g.RotateTransform(it.Rot); g.TranslateTransform(-cen.X, -cen.Y); }
                             var hint = g.TextRenderingHint; g.TextRenderingHint = TextRenderingHint.AntiAlias;
-                            using (var f = new Font("Segoe UI", it.Fs, FontStyle.Regular, GraphicsUnit.Pixel))
+                            var f = TextFont(it.Fs);
                             using (var br = new SolidBrush(stroke))
                             using (var sf = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoWrap })
                             {
@@ -136,7 +148,7 @@ namespace Konbini.Notes
                         }
                 }
             }
-            finally { g.Transform = saved; }
+            finally { g.Transform = saved; saved.Dispose(); }
         }
 
         /// <summary>The card a drawing sits on: a faint panel with a border (accent while being edited).</summary>
@@ -158,7 +170,7 @@ namespace Konbini.Notes
             g.TranslateTransform(area.X, area.Y);
             PaintItems(g, m, look, m.Items);
             g.ResetTransform();
-            g.Clip = clip; g.SmoothingMode = sm;
+            g.Clip = clip; clip.Dispose(); g.SmoothingMode = sm;
         }
     }
 
@@ -276,7 +288,7 @@ namespace Konbini.Notes
             PaintGrip(g);
             PaintBar(g);
             g.ResetTransform();
-            g.Clip = clip; g.SmoothingMode = sm;
+            g.Clip = clip; clip.Dispose(); g.SmoothingMode = sm;
         }
 
         void PaintEditCaret(Graphics g)
@@ -437,7 +449,7 @@ namespace Konbini.Notes
                 var saved = g.Transform;
                 g.TranslateTransform(c.X, c.Y); g.RotateTransform(rot); g.TranslateTransform(-c.X, -c.Y);
                 using (var dp = new Pen(look.Accent, 1) { DashStyle = DashStyle.Dash }) g.DrawRectangle(dp, r.X, r.Y, r.Width, r.Height);
-                g.Transform = saved;
+                g.Transform = saved; saved.Dispose();
                 if (!it.IsStroke) { var tp = HandlePos(r, rot, "n"); var rp = HandlePos(r, rot, "rot"); g.DrawLine(accent, tp, rp); g.FillEllipse(fillB, rp.X - 5, rp.Y - 5, 10, 10); g.DrawEllipse(accent, rp.X - 5, rp.Y - 5, 10, 10); }
                 foreach (var h in Handles)
                 {

@@ -10,6 +10,12 @@ namespace Konbini.Conversion
     // Minimal bridge to Windows Runtime APIs (built into Windows 10/11) without the SDK-only helper assemblies.
     public static class WinRT
     {
+        /// <summary>Releases a WinRT object's native resources now (for types the in-box metadata doesn't project as IDisposable).</summary>
+        public static void Release(object o)
+        {
+            try { if (o != null && System.Runtime.InteropServices.Marshal.IsComObject(o)) System.Runtime.InteropServices.Marshal.FinalReleaseComObject(o); } catch (Exception) { }
+        }
+
         private static void Spin(IAsyncInfo i, int timeoutMs)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();

@@ -819,7 +819,7 @@ namespace Konbini
                         try { desc = Describe(f); } catch (Exception ex) { desc = "Error: " + ex.Message; }
                         if (thumb == null) thumb = ImageUtil.IconThumb(f, ThumbSize);
                     }
-                    if (IsDisposed) return;
+                    if (IsDisposed) { if (thumb != null) thumb.Dispose(); return; }
                     bool post;
                     lock (thumbDone) { thumbDone.Enqueue(Tuple.Create(f, thumb, size, desc)); post = !thumbFlushPosted; thumbFlushPosted = true; }
                     if (post)
@@ -1001,6 +1001,16 @@ namespace Konbini
             if (ex is FileNotFoundException) return "The file no longer exists.";
             if (ex is PathTooLongException) return "The path is too long for Windows.";
             return ex.Message;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (thumbs != null) thumbs.Dispose();
+                if (runTip != null) runTip.Dispose();
+            }
+            base.Dispose(disposing);
         }
 
         private void RemoveItems(IList<ListViewItem> toRemove)

@@ -72,7 +72,7 @@ namespace Konbini.Notes
                 canvas = null; KanbanCloseEditor(false); KanbanCancelDrag();
                 layouts.Clear(); undo.Clear(); redo.Clear(); lastEditKind = null; BlocksReset();
                 caret = anchor = new DocPos(0, 0); typing = null;
-                ClearFonts();
+                ClearFonts(); spaceW.Clear();
                 Relayout(); AutoScrollPosition = Point.Empty;
                 Invalidate(); FireSelection();
             }

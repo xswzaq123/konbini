@@ -269,10 +269,19 @@ namespace Konbini.Notes
             b.Tag = t; Theme.Apply(b);
         }
 
+        static readonly Dictionary<string, Font> toolFonts = new Dictionary<string, Font>();
+        static Font ToolFont(FontStyle fs)
+        {
+            float pt = Theme.Pt(9.5f); string key = fs + "|" + pt;
+            Font f;
+            if (!toolFonts.TryGetValue(key, out f)) toolFonts[key] = f = new Font("Segoe UI", pt, fs);
+            return f;
+        }
+
         RoundButton Tool(string text, string tip, Action act, FontStyle fs)
         {
             var b = Theme.SecondaryButton(text);
-            b.Font = new Font("Segoe UI", Theme.Pt(9.5f), fs); b.Margin = new Padding(0, 2, 4, 2);
+            b.Font = ToolFont(fs); b.Margin = new Padding(0, 2, 4, 2);
             b.Kind = ButtonKind.Toolbar; b.Margin = new Padding(0, 2, Theme.Space(1), 2);
             b.AutoSize = false; b.Padding = Padding.Empty; b.Height = Theme.CompactHeight;
             b.Width = Math.Max(32, TextRenderer.MeasureText(text, b.Font).Width + 18);
@@ -1162,7 +1171,7 @@ namespace Konbini.Notes
             if (exportTemp == null)
             {
                 exportTemp = Path.Combine(Path.GetTempPath(), "Konbini-notes-" + Process.GetCurrentProcess().Id);
-                AppDomain.CurrentDomain.ProcessExit += delegate { CleanTemp(); };
+                exitHandler = delegate { CleanTemp(); }; AppDomain.CurrentDomain.ProcessExit += exitHandler;
             }
             Directory.CreateDirectory(exportTemp);
             var file = Path.Combine(exportTemp, HtmlExport.FileName(current));
@@ -1170,6 +1179,7 @@ namespace Konbini.Notes
             return file;
         }
 
+        EventHandler exitHandler;
         void CleanTemp() { try { if (exportTemp != null && Directory.Exists(exportTemp)) Directory.Delete(exportTemp, true); } catch (Exception) { } }
 
         void OpenInBrowser()
@@ -1182,7 +1192,8 @@ namespace Konbini.Notes
         public void Dispose()
         {
             Flush(); CleanTemp();
-            saveTimer.Dispose(); treeTimer.Dispose(); dropTimer.Dispose(); searchTimer.Dispose();
+            if (exitHandler != null) { AppDomain.CurrentDomain.ProcessExit -= exitHandler; exitHandler = null; }
+            wordTimer.Dispose(); saveTimer.Dispose(); treeTimer.Dispose(); dropTimer.Dispose(); searchTimer.Dispose();
             if (vault != null) { vault.Dispose(); vault = null; }
             View.Dispose(); Sidebar.Dispose();
         }

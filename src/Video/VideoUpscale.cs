@@ -127,9 +127,11 @@ namespace Konbini.Video
             var freeOut = new ConcurrentBag<byte[]>();
             var cts = new CancellationTokenSource();
             Exception fail = null;
-            Action<Exception> setFail = ex => { Interlocked.CompareExchange(ref fail, ex, null); cts.Cancel(); };
+            Action<Exception> setFail = ex => { Interlocked.CompareExchange(ref fail, ex, null); try { cts.Cancel(); } catch (ObjectDisposedException) { } };
             Func<bool> stop = () => cts.IsCancellationRequested || (cancelled != null && cancelled());
 
+            try
+            {
             using (var decoder = Ffmpeg.StartPipe(dec, false, true))
             using (var encoder = Ffmpeg.StartPipe(enc, true, false))
             {
@@ -204,6 +206,8 @@ namespace Konbini.Video
                     throw;
                 }
             }
+            }
+            finally { inQ.Dispose(); outQ.Dispose(); cts.Dispose(); }
         }
 
         private static bool ReadFull(Stream s, byte[] b, int n)

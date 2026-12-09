@@ -492,7 +492,7 @@ namespace Konbini
                 {
                     if (id != job) { drop(); return; }
                     makeBtn.Enabled = openBtn.Enabled = true;
-                    if (error != null) { status.Text = ""; Theme.Message(FindForm(), error, "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    if (error != null) { status.Text = ""; drop(); Theme.Message(FindForm(), error, "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
                     if (r != null)
                     {
                         // A new picture: the old ideas were made from the old one.

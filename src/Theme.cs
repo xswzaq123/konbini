@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -320,8 +321,22 @@ namespace Konbini
 
         private static void WhenCreated(Control c, Action a)
         {
-            if (c.IsHandleCreated) a(); else c.HandleCreated += delegate { a(); };
+            if (c.IsHandleCreated) { a(); return; }
+            // One handle-created hook per control and call site: a later call only replaces the pending action,
+            // so repeated Theme.Apply on a handle-less control doesn't pile up handlers.
+            var key = a.Method;
+            PendingCreate box;
+            if (!pendingCreate.TryGetValue(c, out box)) { box = new PendingCreate(); pendingCreate.Add(c, box); }
+            bool had = box.Actions.ContainsKey(key);
+            box.Actions[key] = a;
+            if (had) return;
+            if (box.Hooked) return;
+            box.Hooked = true;
+            c.HandleCreated += delegate { foreach (var act in new List<Action>(box.Actions.Values)) act(); box.Actions.Clear(); box.Hooked = false; };
         }
+
+        private class PendingCreate { public readonly Dictionary<System.Reflection.MethodInfo, Action> Actions = new Dictionary<System.Reflection.MethodInfo, Action>(); public bool Hooked; }
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, PendingCreate> pendingCreate = new System.Runtime.CompilerServices.ConditionalWeakTable<Control, PendingCreate>();
 
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, object> scrollHooked = new System.Runtime.CompilerServices.ConditionalWeakTable<Control, object>();
 

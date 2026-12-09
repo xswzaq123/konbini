@@ -211,6 +211,8 @@ namespace Konbini.BgRemove
             int w = img.Width, h = img.Height;
             byte[] px = Pixels(img);
             var outBmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            try
+            {
             if (mode == BgMode.Mask)
             {
                 WriteRows(outBmp, (y, row) => { for (int x = 0; x < w; x++) { byte v = Lanczos.Clamp(alpha[y * w + x] * 255f); row[x * 4] = row[x * 4 + 1] = row[x * 4 + 2] = v; row[x * 4 + 3] = 255; } });
@@ -240,6 +242,8 @@ namespace Konbini.BgRemove
                 }
             });
             return outBmp;
+            }
+            catch { outBmp.Dispose(); throw; }
         }
 
         // Semi-transparent pixels are a mix C = a*F + (1-a)*B. Estimate the local background B and foreground F

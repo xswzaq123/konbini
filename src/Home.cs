@@ -233,7 +233,7 @@ namespace Konbini
             staging.ItemsChanged += delegate { StagingChanged(); };
             reanalyse = new System.Windows.Forms.Timer { Interval = 200 };
             reanalyse.Tick += delegate { reanalyse.Stop(); AnalyseStaged(); };
-            Disposed += delegate { reanalyse.Dispose(); };
+            Disposed += delegate { reanalyse.Dispose(); var c = cts; if (c != null) { try { c.Cancel(); } catch (ObjectDisposedException) { } } };
 
             zone = new DropZone { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, Theme.Space(4)) };
             zone.Browse += delegate { BrowseFiles(); };
