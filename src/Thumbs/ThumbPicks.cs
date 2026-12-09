@@ -176,13 +176,24 @@ namespace Konbini.Thumbs
                 ? "Couldn't reach YouTube. Check your internet connection." : "Couldn't download the thumbnail: " + ex.Message, ex);
         }
 
+        // No internet (DNS, refused, timeout) becomes one friendly message; HTTP errors keep their own.
+        static HttpWebResponse Respond(HttpWebRequest req)
+        {
+            try { return (HttpWebResponse)req.GetResponse(); }
+            catch (WebException ex)
+            {
+                if (ex.Status == WebExceptionStatus.ProtocolError) throw;
+                throw new IOException("Couldn't reach YouTube. Check your internet connection.", ex);
+            }
+        }
+
         // HTTPS GET from one fixed host; the final address after redirects must still be on that host. Size-limited.
         static byte[] Get(string url, string host)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.Timeout = 15000; req.ReadWriteTimeout = 15000; req.UserAgent = "Konbini";
-            using (var resp = (HttpWebResponse)req.GetResponse())
+            using (var resp = Respond(req))
             {
                 if (resp.ResponseUri.Scheme != Uri.UriSchemeHttps || !string.Equals(resp.ResponseUri.Host, host, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("The download was redirected somewhere unexpected, so it was stopped.");

@@ -225,6 +225,17 @@ namespace Konbini.Games
             catch (Exception) { return null; }
         }
 
+        // No internet (DNS, refused, timeout) becomes one friendly message; HTTP errors keep their own.
+        static HttpWebResponse Respond(HttpWebRequest req)
+        {
+            try { return (HttpWebResponse)req.GetResponse(); }
+            catch (WebException ex)
+            {
+                if (ex.Status == WebExceptionStatus.ProtocolError) throw;
+                throw new IOException("Couldn't reach GamerPower. Check your internet connection, then press Refresh.", ex);
+            }
+        }
+
         /// <summary>HTTPS GET; the final address after redirects must be on the same host as the request. Size-limited.</summary>
         internal static byte[] Get(string url, int max)
         {
@@ -233,7 +244,7 @@ namespace Konbini.Games
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.Timeout = 15000; req.ReadWriteTimeout = 15000; req.UserAgent = "Konbini";
             req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
-            using (var resp = (HttpWebResponse)req.GetResponse())
+            using (var resp = Respond(req))
             {
                 if (resp.ResponseUri.Scheme != Uri.UriSchemeHttps || !string.Equals(resp.ResponseUri.Host, host, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("The request was redirected somewhere unexpected, so it was stopped.");
