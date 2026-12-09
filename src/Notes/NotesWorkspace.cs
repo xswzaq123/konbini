@@ -174,7 +174,7 @@ namespace Konbini.Notes
                 }
             };
             searchTimer.Tick += delegate { searchTimer.Stop(); RunSearch(); };
-            treeTimer.Tick += delegate { treeTimer.Stop(); RefreshTree(); };
+            treeTimer.Tick += delegate { treeTimer.Stop(); RefreshTreeAsync(); };
 
             // ---------- page ----------
             page = new Panel { Dock = DockStyle.Fill };
@@ -412,7 +412,7 @@ namespace Konbini.Notes
 
         readonly HashSet<string> boards = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        bool LooksLikeBoard(string rel)
+        static bool LooksLikeBoard(Vault vault, string rel)
         {
             try
             {
@@ -425,7 +425,53 @@ namespace Konbini.Notes
             catch (Exception) { return false; }
         }
 
+        /// <summary>The vault walk and the board sniffing (file reads), safe to run on any thread.</summary>
+        static void GatherTree(Vault v, out List<string> folders, out List<string> notes, out HashSet<string> boardSet)
+        {
+            folders = v.Folders(); notes = v.Notes();
+            boardSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var note in notes) if (LooksLikeBoard(v, note)) boardSet.Add(note);
+        }
+
+        int treeGen;
+
+        /// <summary>The tree refresh for outside changes: the folder walk runs on a worker, the nodes are built on the UI thread.</summary>
+        void RefreshTreeAsync()
+        {
+            var v = vault;
+            if (v == null) { RefreshTree(); return; }
+            int gen = ++treeGen;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                List<string> folders = null, notes = null; HashSet<string> boardSet = null; string error = null;
+                try { GatherTree(v, out folders, out notes, out boardSet); }
+                catch (Exception ex) { error = ex.Message; }
+                if (Sidebar.IsDisposed) return;
+                try
+                {
+                    Sidebar.BeginInvoke((Action)delegate
+                    {
+                        if (gen != treeGen || v != vault) return;
+                        BuildTree(folders, notes, boardSet, error);
+                    });
+                }
+                catch (InvalidOperationException) { }
+            });
+        }
+
         void RefreshTree()
+        {
+            treeGen++;
+            List<string> folders = null, notes = null; HashSet<string> boardSet = null; string error = null;
+            if (vault != null)
+            {
+                try { GatherTree(vault, out folders, out notes, out boardSet); }
+                catch (Exception ex) { error = ex.Message; }
+            }
+            BuildTree(folders, notes, boardSet, error);
+        }
+
+        void BuildTree(List<string> folders, List<string> notes, HashSet<string> boardSet, string error)
         {
             boards.Clear();
             var open = new HashSet<string>(AllNodes(tree.Nodes).Where(n => IsDir(n) && n.IsExpanded).Select(Rel), StringComparer.OrdinalIgnoreCase);
@@ -435,9 +481,7 @@ namespace Konbini.Notes
                 tree.Nodes.Clear();
                 if (vault == null) return;
                 var dirs = new Dictionary<string, TreeNodeCollection>(StringComparer.OrdinalIgnoreCase) { { "", tree.Nodes } };
-                List<string> folders, notes;
-                try { folders = vault.Folders(); notes = vault.Notes(); }
-                catch (Exception ex) { tree.Nodes.Add(new TreeNode("Can't read the vault: " + ex.Message)); return; }
+                if (error != null) { tree.Nodes.Add(new TreeNode("Can't read the vault: " + error)); return; }
                 foreach (var f in folders.OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
                 {
                     var parent = Path.GetDirectoryName(f) ?? "";
@@ -450,7 +494,7 @@ namespace Konbini.Notes
                 {
                     TreeNodeCollection coll; if (!dirs.TryGetValue(Path.GetDirectoryName(note) ?? "", out coll)) coll = tree.Nodes;
                     var n = new TreeNode(Path.GetFileNameWithoutExtension(note)) { Name = "note", Tag = note };
-                    if (LooksLikeBoard(note)) boards.Add(note);
+                    if (boardSet.Contains(note)) boards.Add(note);
                     coll.Add(n);
                 }
             }

@@ -1016,11 +1016,17 @@ namespace Konbini
         private void RemoveItems(IList<ListViewItem> toRemove)
         {
             List.BeginUpdate();
-            foreach (var it in toRemove)
-            {
-                string f = (string)it.Tag;
-                files.Remove(f); itemsByPath.Remove(f); sizesByPath.Remove(f); List.Items.Remove(it);
+            if (toRemove.Count >= List.Items.Count)
+            {   // everything goes: one O(n) clear instead of n removals that each search the list
+                foreach (var it in toRemove) { string f = (string)it.Tag; files.Remove(f); itemsByPath.Remove(f); sizesByPath.Remove(f); }
+                List.Items.Clear();
             }
+            else
+                foreach (var it in toRemove)
+                {
+                    string f = (string)it.Tag;
+                    files.Remove(f); itemsByPath.Remove(f); sizesByPath.Remove(f); List.Items.Remove(it);
+                }
             List.EndUpdate();
             if (List.Items.Count == 0) { thumbs.Images.Clear(); thumbIndex.Clear(); thumbUsed = 0; } // safe only when no item references an index
             UpdateStatus();
@@ -1293,9 +1299,13 @@ namespace Konbini
         /// <summary>Call when a batch starts: keeps the models loaded while it runs.</summary>
         public static void RunStarting()
         {
-            Interlocked.Increment(ref running);
-            unloadTimer.Change(Timeout.Infinite, Timeout.Infinite);
+            lock (unloadLock)   // waits for an unload already in progress, so it can't pull the models out from under this run
+            {
+                Interlocked.Increment(ref running);
+                unloadTimer.Change(Timeout.Infinite, Timeout.Infinite);
+            }
         }
+        private static readonly object unloadLock = new object();
 
         /// <summary>Call when a batch ends: frees its buffers now and the AI models once the app has been idle a minute.</summary>
         public static void ReleaseAfterRun()
@@ -1307,9 +1317,12 @@ namespace Konbini
 
         private static void UnloadModels()
         {
-            if (Volatile.Read(ref running) > 0) return;
-            try { Konbini.Upscale.AiUpscaler.Unload(); } catch { }
-            try { Konbini.BgRemove.BackgroundRemover.Unload(); } catch { }
+            lock (unloadLock)
+            {
+                if (Volatile.Read(ref running) > 0) return;
+                try { Konbini.Upscale.AiUpscaler.Unload(); } catch { }
+                try { Konbini.BgRemove.BackgroundRemover.Unload(); } catch { }
+            }
             Compact();
         }
 

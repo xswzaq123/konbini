@@ -777,6 +777,27 @@ namespace Konbini
         }
 
         // Opens a folder in Explorer (created first if it's missing). Folder paths are never shown as text.
+        /// <summary>Runs slow component work (hashing big files) on a worker thread, with the button and cursor busy, then refreshes on the UI thread.</summary>
+        private void RunDepWork(Control btn, Action work, Action done)
+        {
+            btn.Enabled = false; Cursor = Cursors.WaitCursor;
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                Exception err = null;
+                try { work(); } catch (Exception ex) { err = ex; }
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        btn.Enabled = true; Cursor = Cursors.Default;
+                        if (err != null) Theme.Message(this, err.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        done();
+                    }));
+                }
+                catch (InvalidOperationException) { }
+            });
+        }
+
         internal static void OpenFolder(string dir)
         {
             try
@@ -931,8 +952,8 @@ namespace Konbini
                     {
                         if (Theme.Message(this, "Remove " + d.DisplayName + "? Konbini will ask to download it again when it's needed.", "Konbini",
                             MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-                        try { Konbini.Deps.DepManager.Uninstall(d); }
-                        catch (Exception ex) { Theme.Message(this, ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                        RunDepWork(main, () => Konbini.Deps.DepManager.Uninstall(d), refresh);
+                        return;
                     }
                     else Konbini.Deps.DepPrompt.Ensure(FindForm(), d);
                     refresh();
@@ -942,11 +963,9 @@ namespace Konbini
                     using (var dlg = new OpenFileDialog { Title = "Choose " + d.DisplayName + " (" + System.IO.Path.GetFileName(new Uri(d.Url).LocalPath) + " or " + d.FileName + ")" })
                     {
                         if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                        try { Cursor = Cursors.WaitCursor; Konbini.Deps.DepManager.InstallFromFile(d, dlg.FileName); }
-                        catch (Exception ex) { Theme.Message(this, ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
-                        finally { Cursor = Cursors.Default; }
+                        var chosen = dlg.FileName;
+                        RunDepWork(fromFile, () => Konbini.Deps.DepManager.InstallFromFile(d, chosen), refresh);
                     }
-                    refresh();
                 };
             }
             var note = Theme.MutedLabel("Large components download securely from their official releases the first time a tool needs them, and are checked against a fixed fingerprint before use.");

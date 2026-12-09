@@ -48,6 +48,21 @@ namespace Konbini.Conversion
         public static void Await<P>(IAsyncActionWithProgress<P> op)
         { var e = new ManualResetEventSlim(); op.Completed = (a, s) => e.Set(); Wait(op, e, 3 * 60 * 60 * 1000); op.GetResults(); }
 
+        /// <summary>Like Await, but polls `cancelled` and cancels the Windows operation when it turns true (throws OperationCanceledException).</summary>
+        public static void Await<P>(IAsyncActionWithProgress<P> op, Func<bool> cancelled)
+        {
+            if (cancelled == null) { Await(op); return; }
+            var e = new ManualResetEventSlim(); op.Completed = (a, s) => e.Set();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (!e.Wait(150))
+            {
+                if (cancelled()) { op.Cancel(); break; }
+                if (sw.ElapsedMilliseconds > 3 * 60 * 60 * 1000) break;
+            }
+            Wait(op, e, 60 * 1000);
+            op.GetResults();
+        }
+
         public static StorageFile Open(string path) { return Await(StorageFile.GetFileFromPathAsync(Path.GetFullPath(path))); }
 
         public static StorageFile Create(string path)

@@ -167,15 +167,18 @@ namespace Konbini.Video
                     p.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (err) { err.AppendLine(e.Data); if (err.Length > 8192) err.Remove(0, err.Length - 8192); } };
                     p.Start();
                     Ffmpeg.AddToJob(p);
+                    IntPtr ownJob = Ffmpeg.AddToOwnJob(p);   // closing it on cancel also kills yt-dlp's ffmpeg children
                     p.BeginOutputReadLine(); p.BeginErrorReadLine();
                     while (!p.WaitForExit(150))
                         if (cancelled != null && cancelled())
                         {
                             try { p.Kill(); } catch { }
+                            Ffmpeg.CloseJob(ownJob); ownJob = IntPtr.Zero;
                             p.WaitForExit(5000);
                             throw new OperationCanceledException();
                         }
                     p.WaitForExit();
+                    Ffmpeg.CloseJob(ownJob);
                     if (p.ExitCode != 0) throw new IOException(Friendly(err.ToString()));
                     lock (outText) return outText.ToString();
                 }

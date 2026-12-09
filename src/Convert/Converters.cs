@@ -18,6 +18,7 @@ namespace Konbini.Conversion
     {
         public int Quality;        // 0 high, 1 medium, 2 low
         public int JpegQuality = 90;
+        public Func<bool> Cancelled;   // polled by long transcodes; null = never
     }
 
     public static class Converters
@@ -128,7 +129,7 @@ namespace Konbini.Conversion
                     break;
                 case Category.Audio:
                 case Category.Video:
-                    MediaConv.Transcode(src, outPath(), target, o.Quality, k.Category == Category.Video);
+                    MediaConv.Transcode(src, outPath(), target, o.Quality, k.Category == Category.Video, o.Cancelled);
                     break;
                 case Category.Pdf:
                     outputs.AddRange(PdfConv.ToImages(src, target, baseOut, o.JpegQuality, reserve));
