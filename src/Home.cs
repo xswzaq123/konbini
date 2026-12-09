@@ -425,11 +425,12 @@ namespace Konbini
             SetCardsEnabled(false);
             FitRun();
 
-            Action<int, int> onProgress = (done, total) => { runBar.Maximum = Math.Max(1, total); runBar.Value = Math.Min(done, runBar.Maximum); runText.Text = verb + ": " + done + " of " + total + "…"; };
+            Action<double> onFraction = f => { runBar.Maximum = 1000; runBar.Value = (int)(f * 1000); };
+            Action<int, int> onProgress = (done, total) => { runText.Text = verb + ": " + done + " of " + total + "…"; };
             Action<int, int, bool> onDone = null;
             onDone = (ok, fail, stopped) =>
             {
-                panel.RunProgress -= onProgress; panel.RunCompleted -= onDone;
+                panel.RunProgress -= onProgress; panel.RunFraction -= onFraction; panel.RunCompleted -= onDone;
                 runOutputs = panel.LastOutputs ?? new List<string>();
                 panel.ClearFiles();   // the tool's batch is only borrowed; free it
                 runText.Text = (stopped ? "Stopped. " : "Done! ") + DropAnalysis.Plural(ok, "file") + " saved next to the originals"
@@ -439,14 +440,14 @@ namespace Konbini
                 SetCardsEnabled(true);
                 FitRun();
             };
-            panel.RunProgress += onProgress;
+            panel.RunProgress += onProgress; panel.RunFraction += onFraction;
             panel.RunCompleted += onDone;
             Theme.Apply(runCard);
 
             // StartRun runs the tool's own checks first (e.g. asking to download a model); it returns false if they stop it.
             if (!panel.StartRun())
             {
-                panel.RunProgress -= onProgress; panel.RunCompleted -= onDone;
+                panel.RunProgress -= onProgress; panel.RunFraction -= onFraction; panel.RunCompleted -= onDone;
                 panel.ClearFiles();
                 runPanel = null; runCard.Visible = false;
                 SetCardsEnabled(true);

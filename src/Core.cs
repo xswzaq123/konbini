@@ -924,6 +924,7 @@ namespace Konbini
                     if (itemsByPath.TryGetValue(src, out it) && it.ListView != null) it.SubItems[3].Text = text;
                     // Also in the status line, so long jobs visibly move in thumbnail view too.
                     if (Busy && !cancelRequested) status.Text = Path.GetFileName(src) + " · " + text;
+                    NotePartial(src, text);
                 }));
             }
             catch (InvalidOperationException) { }
@@ -961,6 +962,27 @@ namespace Konbini
 
         /// <summary>Raised on the UI thread after each file: (files done, total).</summary>
         public event Action<int, int> RunProgress;
+        /// <summary>Overall progress 0..1 including the part of files still running (from "40%" / "3 of 10" reports); UI thread.</summary>
+        public event Action<double> RunFraction;
+        private int doneFiles, runTotal = 1;
+        private readonly Dictionary<string, int> partial = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private static readonly System.Text.RegularExpressions.Regex pctRx = new System.Text.RegularExpressions.Regex(@"(\d{1,3})\s*%"),
+            ofRx = new System.Text.RegularExpressions.Regex(@"(\d+)\s+of\s+(\d+)");
+        private void UpdateBar()
+        {
+            int sum = doneFiles * 100; foreach (var v in partial.Values) sum += v;
+            progress.Maximum = runTotal * 100; progress.Value = Math.Min(progress.Maximum, sum);
+            if (RunFraction != null) RunFraction(progress.Value / (double)progress.Maximum);
+        }
+        private void NotePartial(string src, string text)
+        {
+            if (!Busy || string.IsNullOrEmpty(text)) return;
+            int pc = -1; var m = pctRx.Match(text);
+            if (m.Success) pc = int.Parse(m.Groups[1].Value);
+            else { m = ofRx.Match(text); if (m.Success) { int a = int.Parse(m.Groups[1].Value), b = int.Parse(m.Groups[2].Value); if (b > 0) pc = a * 100 / b; } }
+            if (pc < 0) return;
+            partial[src] = Math.Max(0, Math.Min(99, pc)); UpdateBar();
+        }
         /// <summary>Raised on the UI thread when a run ends: (succeeded, failed, stopped early).</summary>
         public event Action<int, int, bool> RunCompleted;
         /// <summary>Output files written by the last run.</summary>
@@ -1045,7 +1067,7 @@ namespace Konbini
 
             var items = List.Items.Cast<ListViewItem>().Select(i => new KeyValuePair<ListViewItem, string>(i, (string)i.Tag)).ToList();
             foreach (var kv in items) kv.Key.SubItems[3].Text = "Waiting…";
-            SetBusy(true); progress.Maximum = items.Count; progress.Value = 0;
+            SetBusy(true); doneFiles = 0; runTotal = Math.Max(1, items.Count); partial.Clear(); UpdateBar();
             status.Text = "Processing…";
             int ok = 0, fail = 0;
             var proc = Process;
@@ -1075,7 +1097,7 @@ namespace Konbini
                         itemOutputs.Value = null;
                     }
                     string r = result;
-                    try { BeginInvoke((Action)(() => { kv.Key.SubItems[3].Text = r; kv.Key.ToolTipText = src + "\n" + r; progress.Value++; if (RunProgress != null) RunProgress(progress.Value, progress.Maximum); })); }
+                    try { BeginInvoke((Action)(() => { kv.Key.SubItems[3].Text = r; kv.Key.ToolTipText = src + "\n" + r; partial.Remove(src); doneFiles++; UpdateBar(); if (RunProgress != null) RunProgress(doneFiles, runTotal); })); }
                     catch (InvalidOperationException) { }
                 });
                 // Give the memory back now the batch is done (still on the worker thread, so the UI doesn't stall).
@@ -1111,7 +1133,7 @@ namespace Konbini
                     string baseOut = Path.Combine(dir ?? Path.GetDirectoryName(first), Path.GetFileNameWithoutExtension(first) + sfx);
                     result = procAll(paths, baseOut, done =>
                     {
-                        try { BeginInvoke((Action)(() => { progress.Value = Math.Min(progress.Maximum, done); if (RunProgress != null) RunProgress(progress.Value, progress.Maximum); })); }
+                        try { BeginInvoke((Action)(() => { doneFiles = Math.Min(runTotal, done); partial.Clear(); UpdateBar(); if (RunProgress != null) RunProgress(doneFiles, runTotal); })); }
                         catch (InvalidOperationException) { }
                     });
                 }
