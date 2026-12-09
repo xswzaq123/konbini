@@ -39,7 +39,21 @@ namespace Konbini.Notes
         readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
 
         // undo
-        class Snap { public NoteDoc Doc; public DocPos Caret, Anchor; }
+        class Snap
+        {
+            public NoteDoc Doc; public DocPos Caret, Anchor;
+            long chars = -1;
+            /// <summary>Total text held by this snapshot (blocks' text and data), the measure for the undo memory cap.</summary>
+            public long Chars { get { if (chars < 0) { long n = 0; foreach (var b in Doc.Blocks) { n += b.Text == null ? 0 : b.Text.Length; n += b.Data == null ? 0 : b.Data.Length; } chars = n + 1; } return chars; } }
+        }
+        const long MaxUndoChars = 20 * 1000 * 1000;   // across all snapshots: a huge note can't hold 300 copies of itself
+
+        void TrimUndo()
+        {
+            if (undo.Count > MaxUndo) undo.RemoveAt(0);
+            long total = 0; foreach (var sn in undo) total += sn.Chars;
+            while (undo.Count > 1 && total > MaxUndoChars) { total -= undo[0].Chars; undo.RemoveAt(0); }
+        }
         readonly List<Snap> undo = new List<Snap>(), redo = new List<Snap>();
         string lastEditKind; DateTime lastEditAt;
         const int MaxUndo = 300;
@@ -591,7 +605,7 @@ namespace Konbini.Notes
             lastEditKind = kind; lastEditAt = DateTime.Now;
             if (group) return;
             undo.Add(new Snap { Doc = doc.Clone(), Caret = caret, Anchor = anchor });
-            if (undo.Count > MaxUndo) undo.RemoveAt(0);
+            TrimUndo();
             redo.Clear();
         }
 

@@ -67,6 +67,8 @@ namespace Konbini
                 {
                     int i = line.IndexOf('=');
                     if (i <= 0) continue;
+                    try   // a bad line must not stop the ones after it
+                    {
                     string k = line.Substring(0, i).Trim(), v = line.Substring(i + 1).Trim();
                     if (k == "theme" && (v == ThemeSystem || v == ThemeLight || v == ThemeDark)) ThemeMode = v;
                     else if (k == "defaultView" && (v == ViewList || v == ViewThumbnails)) DefaultView = v;
@@ -87,6 +89,8 @@ namespace Konbini
                         if (n.Length == 4 && int.TryParse(n[0], out x) && int.TryParse(n[1], out y) && int.TryParse(n[2], out w) && int.TryParse(n[3], out h) && w > 0 && h > 0)
                             LastBounds = new Rectangle(x, y, w, h);
                     }
+                    }
+                    catch (Exception) { }
                 }
             }
             catch { } // a broken settings file must never stop the app from starting
@@ -105,10 +109,12 @@ namespace Konbini
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-                File.WriteAllLines(FilePath, new[] { "theme=" + ThemeMode, "defaultView=" + DefaultView, "windowSize=" + WindowSize, "textScale=" + TextScaleNext, "bgModel=" + BgModel, "notesVault=" + NotesVault, "notesInspectorWidth=" + NotesInspectorWidth, "lastWorkspace=" + LastWorkspace,
+                var tmp = FilePath + ".tmp";
+                File.WriteAllLines(tmp, new[] { "theme=" + ThemeMode, "defaultView=" + DefaultView, "windowSize=" + WindowSize, "textScale=" + TextScaleNext, "bgModel=" + BgModel, "notesVault=" + NotesVault, "notesInspectorWidth=" + NotesInspectorWidth, "lastWorkspace=" + LastWorkspace,
                     "lastBounds=" + LastBounds.X + "," + LastBounds.Y + "," + LastBounds.Width + "," + LastBounds.Height,
                     "lastMaximized=" + (LastMaximized ? "1" : "0"), "disabledTools=" + string.Join("|", DisabledTools.OrderBy(n => n).ToArray()), "enabledTools=" + string.Join("|", EnabledTools.OrderBy(n => n).ToArray()),
                     "favoriteTools=" + string.Join("|", FavoriteTools.ToArray()), "freeGameStores=" + string.Join("|", FreeGameStores.OrderBy(n => n).ToArray()) });
+                if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null); else File.Move(tmp, FilePath);   // atomic: a crash never leaves half a settings file
             }
             catch { }
         }
