@@ -29,7 +29,7 @@ namespace Konbini
             var scale = combo(80); scale.Items.AddRange(new object[] { "2×", "3×", "4×" });
             var codec = combo(170); codec.Items.AddRange(new object[] { "H.264 (most compatible)", "H.265 (smaller files)" });
             var crf = Ui.Num(12, 30, 18, 60);
-            var preview = new Button { Text = "Preview a frame…", AutoSize = true, Margin = new Padding(0, 6, 6, 0) };
+            var preview = Theme.SecondaryButton("Preview a frame…"); preview.Margin = new Padding(0, 6, 6, 0);
             var estimate = Theme.MutedLabel(""); estimate.MaximumSize = new Size(440, 0);
 
             // AI needs a graphics card to be practical; without one, start in Fast mode (the user can still pick AI).
@@ -106,7 +106,7 @@ namespace Konbini
             preview.Click += delegate
             {
                 var sel = panel.List.SelectedItems.Cast<ListViewItem>().Select(i => (string)i.Tag).FirstOrDefault() ?? panel.Files.FirstOrDefault();
-                if (sel == null) { MessageBox.Show(panel.FindForm(), "Add a video first.", "Video Upscaler", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+                if (sel == null) { Theme.Message(panel.FindForm(), "Add a video first.", "Video Upscaler", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
                 if (!Konbini.Deps.DepPrompt.Ensure(panel, Ffmpeg.Dep)) return;
                 var o = read();
                 preview.Enabled = false; preview.Text = "Preparing preview…";
@@ -124,7 +124,7 @@ namespace Konbini
                     panel.BeginInvoke((Action)delegate
                     {
                         preview.Enabled = true; preview.Text = "Preview a frame…";
-                        if (error != null) { MessageBox.Show(panel.FindForm(), error, "Video Upscaler", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                        if (error != null) { Theme.Message(panel.FindForm(), error, "Video Upscaler", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
                         if (ms > 0) { MsPerTile = ms; updateEstimate(); }
                         using (var f = new UpscalePreviewForm(pics[0], pics[1], Path.GetFileName(sel), used, o.Ai)) f.ShowDialog(panel.FindForm());
                     });
@@ -138,7 +138,7 @@ namespace Konbini
                 snap = read();
                 var t = snap.Ai ? totalSeconds() : null;
                 if (t != null && t.Value > WarnMinutes * 60 &&
-                    MessageBox.Show(panel.FindForm(), "AI upscaling these videos will take about " + VideoCompress.FormatDuration(t.Value) +
+                    Theme.Message(panel.FindForm(), "AI upscaling these videos will take about " + VideoCompress.FormatDuration(t.Value) +
                         " on this PC. Fast mode is much quicker.\n\nContinue with AI?", "Video Upscaler", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                     throw new OperationCanceledException();
             };
@@ -160,7 +160,7 @@ namespace Konbini
                         "Frame " + pr.Done.ToString("N0") + " / " + pr.Total.ToString("N0") +
                         (pr.Fps > 0 ? " · " + (pr.Fps < 10 ? pr.Fps.ToString("0.0") : pr.Fps.ToString("0")) + " fps · " + VideoCompress.FormatDuration(Math.Max(1, pr.SecondsLeft)) + " left" : "")),
                         () => panel.CancelRequested);
-                    if (File.Exists(outPath)) File.Delete(outPath); // only possible when the user confirmed overwriting
+                    if (File.Exists(outPath)) File.Replace(tmp, outPath, null); else // overwrite only after the user confirmed; Replace keeps the original if it fails
                     File.Move(tmp, outPath);
                 }
                 finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
@@ -173,7 +173,7 @@ namespace Konbini
     }
 
     /// <summary>Before/after comparison of one frame: drag the divider; "Actual pixels" shows 1:1 detail (drag elsewhere to pan).</summary>
-    public class UpscalePreviewForm : Form
+    public class UpscalePreviewForm : ThemedForm
     {
         private readonly Bitmap before, after;
         private readonly CompareView view;

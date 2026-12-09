@@ -254,7 +254,7 @@ namespace Konbini.Conversion
             }
         }
 
-        public static void Transcode(string src, string dst, string target, int quality, bool sourceHasVideo)
+        public static void Transcode(string src, string dst, string target, int quality, bool sourceHasVideo, Func<bool> cancelled = null)
         {
             var profile = Profile(target, quality);
             bool videoOut = VideoTargets.Contains(target);
@@ -292,7 +292,7 @@ namespace Konbini.Conversion
                     : "Windows couldn't convert this file (" + prep.FailureReason + ").";
                 throw new NotSupportedException(why);
             }
-            WinRT.Await(prep.TranscodeAsync());
+            WinRT.Await(prep.TranscodeAsync(), cancelled);
         }
     }
 }

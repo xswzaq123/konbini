@@ -96,7 +96,7 @@ namespace Konbini
                 {
                     panel.ReportProgress(src, "Trimming…");
                     Trim.Run(src, tmp, r[0], r[1], precise, info, pc => panel.ReportProgress(src, "Trimming " + pc + "%"), () => panel.CancelRequested);
-                    if (File.Exists(outPath)) File.Delete(outPath); // only possible when the user confirmed overwriting
+                    if (File.Exists(outPath)) File.Replace(tmp, outPath, null); else // overwrite only after the user confirmed; Replace keeps the original if it fails
                     File.Move(tmp, outPath);
                 }
                 finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
@@ -217,7 +217,7 @@ namespace Konbini
             body.Controls.Add(row, 0, 2);
 
             var labels = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true, Margin = new Padding(0, 2, 0, 0) };
-            timeLbl = new Label { AutoSize = true, Font = new Font("Consolas", 10f), Margin = new Padding(0, 3, 16, 0) };
+            timeLbl = new Label { AutoSize = true, Font = new Font("Consolas", Theme.Pt(10f)), Margin = new Padding(0, 3, 16, 0) };
             rangeLbl = new Label { AutoSize = true, ForeColor = Theme.Muted, Tag = Theme.MutedTag, Margin = new Padding(0, 4, 0, 0) };
             var resetLink = new LinkLabel { Text = "Reset", AutoSize = true, Margin = new Padding(10, 4, 0, 0), LinkBehavior = LinkBehavior.HoverUnderline,
                 LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentHover, DisabledLinkColor = Theme.Muted };
@@ -407,7 +407,7 @@ namespace Konbini
         private class VideoView : Control
         {
             private readonly object gate = new object();
-            private byte[] pending; private int pw, ph;
+            private byte[] pending; private bool hasPending; private int pw, ph;   // one frame buffer, reused; hasPending = a newer frame than the bitmap
             private Bitmap bmp;
             private int invalidatePosted;
 
@@ -480,7 +480,7 @@ namespace Konbini
 
             public void Clear(int w, int h)
             {
-                lock (gate) { pending = null; pw = w; ph = h; }
+                lock (gate) { hasPending = false; pw = w; ph = h; }
                 if (bmp != null) { bmp.Dispose(); bmp = null; }
                 Invalidate();
             }
@@ -491,7 +491,7 @@ namespace Konbini
                 lock (gate)
                 {
                     if (pending == null || pending.Length != buf.Length) pending = new byte[buf.Length];
-                    Buffer.BlockCopy(buf, 0, pending, 0, buf.Length); pw = w; ph = h;
+                    Buffer.BlockCopy(buf, 0, pending, 0, buf.Length); pw = w; ph = h; hasPending = true;
                 }
                 if (Interlocked.Exchange(ref invalidatePosted, 1) == 0 && IsHandleCreated)
                 {
@@ -506,13 +506,13 @@ namespace Konbini
                 g.Clear(Color.Black);
                 lock (gate)
                 {
-                    if (pending != null)
+                    if (hasPending && pending != null)
                     {
                         if (bmp == null || bmp.Width != pw || bmp.Height != ph) { if (bmp != null) bmp.Dispose(); bmp = new Bitmap(pw, ph, PixelFormat.Format32bppRgb); }
                         var d = bmp.LockBits(new Rectangle(0, 0, pw, ph), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
                         try { for (int y = 0; y < ph; y++) System.Runtime.InteropServices.Marshal.Copy(pending, y * pw * 4, d.Scan0 + y * d.Stride, pw * 4); }
                         finally { bmp.UnlockBits(d); }
-                        pending = null;
+                        hasPending = false;
                     }
                 }
                 if (bmp == null) return;

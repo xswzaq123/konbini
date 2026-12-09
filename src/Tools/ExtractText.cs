@@ -101,12 +101,12 @@ namespace Konbini
             {
                 if (lang.SelectedItem == null)
                 {
-                    MessageBox.Show(panel.FindForm(), langHint.Text, "Extract Text", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Theme.Message(panel.FindForm(), langHint.Text, "Extract Text", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     throw new OperationCanceledException();
                 }
                 tag = ((OcrLanguage)lang.SelectedItem).Tag;
                 try { Ocr.Engine(tag); }
-                catch (InvalidOperationException ex) { MessageBox.Show(panel.FindForm(), ex.Message, "Extract Text", MessageBoxButtons.OK, MessageBoxIcon.Warning); throw new OperationCanceledException(); }
+                catch (InvalidOperationException ex) { Theme.Message(panel.FindForm(), ex.Message, "Extract Text", MessageBoxButtons.OK, MessageBoxIcon.Warning); throw new OperationCanceledException(); }
                 copyWhenDone = copy.Checked;
                 texts.Clear();
                 panel.ProcessAll = oneFile.Checked ? (Func<string[], string, Action<int>, string>)((files, baseOut, setDone) =>

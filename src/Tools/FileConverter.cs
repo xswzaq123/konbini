@@ -114,7 +114,7 @@ namespace Konbini
             panel.BeforeRun = delegate
             {
                 sChoice = new Dictionary<string, string>(choice);
-                sOpts = new ConvertOptions { Quality = quality.SelectedIndex, JpegQuality = new[] { 92, 80, 65 }[quality.SelectedIndex] };
+                sOpts = new ConvertOptions { Quality = quality.SelectedIndex, JpegQuality = new[] { 92, 80, 65 }[quality.SelectedIndex], Cancelled = () => panel.CancelRequested };
             };
             panel.Process = (src, baseOut) =>
             {

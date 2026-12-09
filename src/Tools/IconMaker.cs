@@ -199,12 +199,6 @@ namespace Konbini
             scroller.Controls.Add(preview); scroller.Controls.Add(warning);
             prevCard.Controls.Add(scroller);
             root.Controls.Add(prevCard, 1, 0);
-            foreach (var sc in new ScrollableControl[] { left, scroller })
-            {
-                var s = sc;
-                EventHandler th = delegate { if (s.IsHandleCreated) Theme.NativeTheme(s, Theme.IsDark ? "DarkMode_Explorer" : null); };
-                s.HandleCreated += th; s.BackColorChanged += th; s.SizeChanged += th; // again once a scrollbar can appear
-            }
 
             // ---- events ----
             openBtn.Click += delegate { OpenDialog(); };
@@ -219,7 +213,7 @@ namespace Konbini
             bgPick.Click += delegate { ChooseColour(bgHex); };
             textPick.Click += delegate { ChooseColour(textHex); };
             makeBtn.Click += delegate { Make(); };
-            openFolderBtn.Click += delegate { if (lastFolder != null && Directory.Exists(lastFolder)) Process.Start("explorer.exe", "\"" + lastFolder + "\""); };
+            openFolderBtn.Click += delegate { if (lastFolder != null && Directory.Exists(lastFolder)) Shell.OpenFolder(lastFolder); };
             copyHtmlBtn.Click += delegate { try { Clipboard.SetText(IconMaker.Snippet); status.Text = "Copied the HTML. Paste it inside <head>."; } catch (ExternalException) { status.Text = "The clipboard is busy; try again."; } };
             Ui.Cue(lettersBox, "e.g. K"); Ui.Cue(siteName, "For the tab and manifest");
             if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
@@ -229,6 +223,7 @@ namespace Konbini
                 DragDrop += (s, e) => { var f = e.Data.GetData(DataFormats.FileDrop) as string[]; if (f != null) AddFiles(f); };
             }
             Disposed += delegate { redraw.Dispose(); if (source != null) source.Dispose(); if (master != null) master.Dispose(); var o = sourceBox.Image; sourceBox.Image = null; if (o != null) o.Dispose(); };
+            Ui.FrameBoxes(this);
             Theme.Apply(this);
             // Buttons beside inputs match their height, with room for descenders.
             foreach (var b in new[] { openBtn, bgPick, textPick, makeBtn, openFolderBtn, copyHtmlBtn })
@@ -286,14 +281,14 @@ namespace Konbini
         void ChooseColour(TextBox box)
         {
             var cur = ColourUtil.Parse(box.Text);
-            using (var d = new ColorDialog { Color = cur ?? Color.White, FullOpen = true })
-                if (d.ShowDialog(FindForm()) == DialogResult.OK) box.Text = ColourUtil.Hex(d.Color);
+            var picked = ColourDialog.Pick(FindForm(), cur ?? Color.White);
+            if (picked.HasValue) box.Text = ColourUtil.Hex(picked.Value);
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == (Keys.Control | Keys.O)) { OpenDialog(); return true; }
-            if (keyData == (Keys.Control | Keys.V) && !(ActiveControl is FramedInput) && Clipboard.ContainsImage())
+            if (keyData == (Keys.Control | Keys.V) && !(ActiveControl is InputFrame) && Clipboard.ContainsImage())
             {
                 using (var img = Clipboard.GetImage()) if (img != null) SetSource(new Bitmap(img), null, "Pasted picture");
                 return true;
@@ -318,7 +313,7 @@ namespace Konbini
             try { SetSource(ImageUtil.Load(path), path, Path.GetFileName(path)); }
             catch (Exception ex)
             {
-                MessageBox.Show(FindForm(), ex is ArgumentException || ex is OutOfMemoryException ? "That file isn't a readable image." : "Couldn't open it: " + BatchImagePanel.FriendlyError(ex), "Icon Maker", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Theme.Message(FindForm(), ex is ArgumentException || ex is OutOfMemoryException ? "That file isn't a readable image." : "Couldn't open it: " + BatchImagePanel.FriendlyError(ex), "Icon Maker", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -400,7 +395,7 @@ namespace Konbini
                 {
                     if (id != job) return;
                     makeBtn.Enabled = master != null;
-                    if (error != null) { status.Text = ""; MessageBox.Show(FindForm(), "Couldn't make the icons: " + error, "Icon Maker", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    if (error != null) { status.Text = ""; Theme.Message(FindForm(), "Couldn't make the icons: " + error, "Icon Maker", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
                     lastFolder = folder;
                     openFolderBtn.Visible = true; copyHtmlBtn.Visible = fav;
                     status.Text = "Made " + files.Count + " files in \"" + Path.GetFileName(folder) + "\"." + (fav ? " Put them at your site's root and paste the HTML into <head>." : "");

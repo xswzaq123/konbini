@@ -1,7 +1,7 @@
 ﻿param([string]$demo)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms @'
-using System; using System.IO; using System.Text; using System.Runtime.InteropServices;
+using System; using System.IO; using System.Windows.Forms; using System.Text; using System.Runtime.InteropServices;
 public static class Dlg {
   delegate bool EP(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EP f, IntPtr l);
@@ -14,6 +14,14 @@ public static class Dlg {
   public static string Last = "";
   // Finds our process's message box, records its text, clicks the named button.
   public static bool Answer(string button) {
+    // Konbini's own themed message box (a form named KonbiniMessage): read its text, press the named button.
+    foreach (Form kf in Application.OpenForms) {
+      if (kf.Name != "KonbiniMessage" || !kf.Visible) continue;
+      Last = kf.AccessibleDescription ?? "";
+      foreach (Control kc in kf.Controls) { var panel = kc as Panel; if (panel == null) continue;
+        foreach (Control kb in panel.Controls) { var bt = kb as Button; if (bt != null && bt.Text.Replace("&","") == button) { bt.PerformClick(); return true; } } }
+      return true;
+    }
     uint me = (uint)System.Diagnostics.Process.GetCurrentProcess().Id; bool done = false;
     EnumWindows((h, l) => {
       uint pid; GetWindowThreadProcessId(h, out pid); var c = new StringBuilder(64); GetClassName(h, c, 64);

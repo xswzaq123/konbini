@@ -99,29 +99,41 @@ namespace Konbini.Upscale
         [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX m);
 
         /// <summary>Runs a single-input model; returns the named float output, flattened.</summary>
-        public static float[] Run(LearningModelSession session, string input, long[] shape, float[] data, string output)
+        public static float[] Run(LearningModelSession session, string input, long[] shape, float[] data, string output, float[] reuse = null)
         {
             var binding = new LearningModelBinding(session);
-            binding.Bind(input, TensorFloat.CreateFromArray(shape, data));
-            // Models with several (or dynamically shaped) outputs, e.g. U2-Net's side outputs, need the wanted output
-            // bound explicitly; binding only it also skips copying the others back.
-            foreach (var f in session.Model.OutputFeatures)
+            using (var inTensor = TensorFloat.CreateFromArray(shape, data))
             {
-                var tf = f as TensorFeatureDescriptor;
-                if (f.Name != output || tf == null) continue;
-                var os = new long[tf.Shape.Count]; bool known = true;
-                for (int i = 0; i < os.Length; i++) { os[i] = tf.Shape[i]; if (os[i] <= 0) known = false; }
-                if (known) binding.Bind(output, TensorFloat.Create(os));
+                binding.Bind(input, inTensor);
+                // Models with several (or dynamically shaped) outputs, e.g. U2-Net's side outputs, need the wanted output
+                // bound explicitly; binding only it also skips copying the others back.
+                TensorFloat outTensor = null;
+                try
+                {
+                    foreach (var f in session.Model.OutputFeatures)
+                    {
+                        var tf = f as TensorFeatureDescriptor;
+                        if (f.Name != output || tf == null) continue;
+                        var os = new long[tf.Shape.Count]; bool known = true;
+                        for (int i = 0; i < os.Length; i++) { os[i] = tf.Shape[i]; if (os[i] <= 0) known = false; }
+                        if (known) { outTensor = TensorFloat.Create(os); binding.Bind(output, outTensor); }
+                    }
+                    var result = WinRT.Await(session.EvaluateAsync(binding, "run"));
+                    try
+                    {
+                        var tensor = (TensorFloat)result.Outputs[output];
+                        float[] fast = CopyOut(tensor, reuse);
+                        if (fast != null) return fast;
+                        // Fallback: element by element (each read is a COM call, so this is much slower).
+                        var view = tensor.GetAsVectorView();
+                        var arr = new float[view.Count];
+                        for (int i = 0; i < arr.Length; i++) arr[i] = view[i];
+                        return arr;
+                    }
+                    finally { WinRT.Release(result); }
+                }
+                finally { if (outTensor != null) outTensor.Dispose(); WinRT.Release(binding); }
             }
-            var result = WinRT.Await(session.EvaluateAsync(binding, "run"));
-            var tensor = (TensorFloat)result.Outputs[output];
-            float[] fast = CopyOut(tensor);
-            if (fast != null) return fast;
-            // Fallback: element by element (each read is a COM call, so this is much slower).
-            var view = tensor.GetAsVectorView();
-            var arr = new float[view.Count];
-            for (int i = 0; i < arr.Length; i++) arr[i] = view[i];
-            return arr;
         }
 
         [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("5b0d3235-4dba-4d44-865e-8f1d0e4fd04d"),
@@ -129,7 +141,7 @@ namespace Konbini.Upscale
         private unsafe interface IMemoryBufferByteAccess { void GetBuffer(out byte* buffer, out uint capacity); }
 
         /// <summary>Copies the whole tensor in one block through its CPU buffer; null if Windows won't expose it.</summary>
-        private static unsafe float[] CopyOut(TensorFloat t)
+        private static unsafe float[] CopyOut(TensorFloat t, float[] reuse)
         {
             try
             {
@@ -138,7 +150,7 @@ namespace Konbini.Upscale
                     byte* p; uint cap;
                     ((IMemoryBufferByteAccess)r).GetBuffer(out p, out cap);
                     if (p == null || cap == 0) return null;
-                    var arr = new float[cap / 4];
+                    var arr = reuse != null && reuse.Length == cap / 4 ? reuse : new float[cap / 4];   // a caller-owned buffer avoids a large allocation per call
                     System.Runtime.InteropServices.Marshal.Copy((IntPtr)p, arr, 0, arr.Length);
                     return arr;
                 }

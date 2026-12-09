@@ -128,10 +128,10 @@ function PumpUi($n) { for ($i = 0; $i -lt $n; $i++) { [Windows.Forms.Application
 function Clipped($c) {
   $out = @()
   foreach ($k in $c.Controls) {
-    if ($k.Visible -and ($k -is [Windows.Forms.TextBox] -or $k -is [Windows.Forms.ComboBox] -or $k -is [Windows.Forms.Button] -or $k.GetType().Name -eq 'FramedInput')) {
+    if ($k.Visible -and ($k -is [Windows.Forms.TextBox] -or $k -is [Windows.Forms.ComboBox] -or $k -is [Windows.Forms.Button] -or $k.GetType().Name -eq 'InputFrame')) {
       if ($k.Bottom + $k.Margin.Bottom -gt $c.ClientSize.Height -or $k.Top -lt 0 -or $k.Right -gt $c.ClientSize.Width) { $out += "$($k.GetType().Name) '$($k.Text)' $($k.Bounds) in $($c.ClientSize)" }
     }
-    if ($k.Visible -and $k.GetType().Name -ne 'FramedInput') { $out += Clipped $k }
+    if ($k.Visible -and $k.GetType().Name -ne 'InputFrame') { $out += Clipped $k }
   }
   $out
 }

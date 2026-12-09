@@ -1,4 +1,5 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -6,7 +7,7 @@ using System.Windows.Forms;
 
 namespace Konbini
 {
-    public static class Theme
+    public static partial class Theme
     {
         public static readonly Color Accent = Color.FromArgb(59, 130, 246);
         public static readonly Color AccentHover = Color.FromArgb(37, 99, 235);
@@ -16,10 +17,14 @@ namespace Konbini
         public static Color Sidebar, SidebarText, SidebarMuted, SidebarSel, SidebarInput;
         public static bool IsDark;
 
-        public static readonly Font Body = new Font("Segoe UI", 9.5f);
-        public static readonly Font Title = new Font("Segoe UI Semibold", 18f);
-        public static readonly Font Bold = new Font("Segoe UI Semibold", 9.5f);
-        public static readonly Font Small = new Font("Segoe UI Semibold", 8.25f);
+        /// <summary>A point size scaled by the user's text-size setting (Settings.TextScale, read at start-up).</summary>
+        public static float Pt(float points) { return points * Settings.TextScale / 100f; }
+        /// <summary>A pixel measure (row height, button height) that grows with the text size.</summary>
+        public static int Px(int pixels) { return (int)Math.Round(pixels * Settings.TextScale / 100f); }
+        public static readonly Font Body = new Font("Segoe UI", Pt(9.5f));
+        public static readonly Font Title = new Font("Segoe UI Semibold", Pt(18f));
+        public static readonly Font Bold = new Font("Segoe UI Semibold", Pt(9.5f));
+        public static readonly Font Small = new Font("Segoe UI Semibold", Pt(8.25f));
 
         // Control.Tag markers that tell Apply how to colour a control.
         public const string Primary = "primary", MutedTag = "muted", SidebarTag = "sidebar", ToggleOn = "toggle-on", ToggleOff = "toggle-off";
@@ -32,12 +37,13 @@ namespace Konbini
                      (Settings.ThemeMode == Settings.ThemeSystem && SystemPrefersDark());
             if (IsDark)
             {
-                Bg = Color.FromArgb(17, 18, 21); Card = Color.FromArgb(26, 27, 31); Input = Color.FromArgb(35, 36, 41);
-                Border = Color.FromArgb(44, 46, 53); Hover = Color.FromArgb(45, 47, 54);
-                Text = Color.FromArgb(234, 235, 238); Muted = Color.FromArgb(140, 144, 154);
-                Selected = Color.FromArgb(28, 45, 79); SelectedText = Color.FromArgb(147, 197, 253);
-                Sidebar = Color.FromArgb(11, 12, 14); SidebarSel = Color.FromArgb(28, 30, 35); SidebarInput = Color.FromArgb(24, 25, 29);
-                SidebarText = Color.FromArgb(200, 203, 210); SidebarMuted = Color.FromArgb(105, 109, 120);
+                // Soft neutral greys (like Obsidian's default dark): lower contrast than near-black, easier on the eyes.
+                Bg = Color.FromArgb(30, 30, 30); Card = Color.FromArgb(36, 36, 36); Input = Color.FromArgb(45, 45, 45);
+                Border = Color.FromArgb(60, 60, 60); Hover = Color.FromArgb(52, 52, 52);
+                Text = Color.FromArgb(218, 218, 218); Muted = Color.FromArgb(150, 150, 150);
+                Selected = Color.FromArgb(40, 56, 84); SelectedText = Color.FromArgb(147, 197, 253);
+                Sidebar = Color.FromArgb(38, 38, 38); SidebarSel = Color.FromArgb(52, 52, 52); SidebarInput = Color.FromArgb(46, 46, 46);
+                SidebarText = Color.FromArgb(210, 210, 210); SidebarMuted = Color.FromArgb(138, 138, 138);
             }
             else
             {
@@ -63,22 +69,129 @@ namespace Konbini
             catch { return false; }
         }
 
-        public static Button PrimaryButton(string text)
+        public static RoundButton PrimaryButton(string text)
         {
-            var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, BackColor = Accent, ForeColor = Color.White,
-                Font = Bold, AutoSize = true, Padding = new Padding(18, 6, 18, 6), Cursor = Cursors.Hand, Tag = Primary };
-            b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = AccentHover;
-            b.FlatAppearance.MouseDownBackColor = AccentHover;
-            return b;
+            return new RoundButton { Text = text, Kind = ButtonKind.Primary, Font = Bold, Tag = Primary };
         }
 
-        public static Button SecondaryButton(string text)
+        public static RoundButton SecondaryButton(string text)
         {
-            var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, BackColor = Input, ForeColor = Text, Font = Body,
-                AutoSize = true, Padding = new Padding(10, 3, 10, 3), Cursor = Cursors.Hand };
-            b.FlatAppearance.BorderColor = Border;
-            return b;
+            return new RoundButton { Text = text, Kind = ButtonKind.Secondary };
+        }
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ButtonBase, object> glyphHooked = new System.Runtime.CompilerServices.ConditionalWeakTable<ButtonBase, object>();
+
+        /// <summary>Paints the check box / radio circle over the flat one: accent fill and a white mark when on, an outline
+        /// when off. The flat glyph alone is a light tick on a dark-grey box, which barely shows in dark mode.</summary>
+        private static void HookGlyph(ButtonBase b)
+        {
+            object seen;
+            if (glyphHooked.TryGetValue(b, out seen)) return;
+            glyphHooked.Add(b, null);
+            b.Paint += (s, e) =>
+            {
+                var cb = b as CheckBox; var rb = b as RadioButton;
+                bool on = cb != null ? cb.CheckState != CheckState.Unchecked : rb != null && rb.Checked;
+                const int size = 13;
+                var r = new Rectangle(0, (b.Height - size) / 2, size - 1, size - 1);
+                if (cb != null && cb.CheckAlign != ContentAlignment.MiddleLeft) return; // only the layout we draw for
+                if (rb != null && rb.CheckAlign != ContentAlignment.MiddleLeft) return;
+                var g = e.Graphics;
+                using (var clear = new SolidBrush(b.BackColor)) g.FillRectangle(clear, r.X - 1, r.Y - 1, size + 2, size + 2);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                Color fill = !b.Enabled ? Border : on ? Accent : Input, edge = !b.Enabled ? Border : on ? Accent : Muted;
+                using (var path = rb != null ? Circle(r) : RoundRect(r, 3))
+                {
+                    using (var f = new SolidBrush(fill)) g.FillPath(f, path);
+                    using (var p = new Pen(edge, 1.2f)) g.DrawPath(p, path);
+                }
+                if (!on) return;
+                if (rb != null) { using (var d = new SolidBrush(Color.White)) g.FillEllipse(d, r.X + 3.5f, r.Y + 3.5f, size - 8, size - 8); return; }
+                using (var p = new Pen(Color.White, 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                {
+                    if (cb.CheckState == CheckState.Indeterminate) g.DrawLine(p, r.X + 3, r.Y + size / 2f, r.Right - 3, r.Y + size / 2f);
+                    else g.DrawLines(p, new[] { new PointF(r.X + 3, r.Y + 6.5f), new PointF(r.X + 5.3f, r.Y + 9), new PointF(r.Right - 2.8f, r.Y + 3.6f) });
+                }
+            };
+        }
+
+        private static GraphicsPath Circle(Rectangle r) { var p = new GraphicsPath(); p.AddEllipse(r); return p; }
+
+        /// <summary>A right-click menu in theme colours (the default renderer is always light).</summary>
+        /// <param name="keep">True for a menu that is built once and shown again; otherwise it is disposed after it closes.</param>
+        public static ContextMenuStrip Menu(bool keep = false)
+        {
+            var m = new ContextMenuStrip { ShowImageMargin = false, Font = Body, Renderer = new MenuRenderer() };
+            m.Opened += delegate { RoundWindow(m.Handle); };
+            m.Opening += delegate { m.BackColor = Card; foreach (ToolStripItem i in m.Items) i.ForeColor = i.Enabled ? Text : Muted; };
+            // Menus are built per use and shown once: free their window and items after they close (after the click has been handled).
+            if (!keep) m.Closed += delegate
+            {
+                var ctx = System.Threading.SynchronizationContext.Current;
+                if (ctx != null) ctx.Post(delegate { DisposeMenu(m); }, null);
+            };
+            return m;
+        }
+
+        /// <summary>Frees a closed menu completely: item images, submenu drop-downs (each owns a window) and the menu's own window.</summary>
+        static void DisposeMenu(ContextMenuStrip m)
+        {
+            try
+            {
+                if (m.IsDisposed || m.Visible) return;
+                var imgs = new System.Collections.Generic.List<Image>();
+                var todo = new System.Collections.Generic.Stack<ToolStripItemCollection>();
+                todo.Push(m.Items);
+                while (todo.Count > 0)
+                    foreach (ToolStripItem i in todo.Pop())
+                    {
+                        if (i.Image != null) imgs.Add(i.Image);
+                        var d = i as ToolStripDropDownItem;
+                        if (d != null && d.HasDropDownItems) { d.DropDown.Close(); todo.Push(d.DropDownItems); }
+                    }
+                m.Dispose();
+                foreach (var im in imgs) try { im.Dispose(); } catch { }
+            }
+            catch { }
+        }
+
+        /// <summary>Red for destructive actions, readable on both themes.</summary>
+        public static Color Danger { get { return IsDark ? Color.FromArgb(239, 68, 68) : Color.FromArgb(220, 38, 38); } }
+        public const string DangerTag = "danger";
+        /// <summary>Marks a menu item or button as destructive: its text stays red (menus keep it red on hover too).</summary>
+        public static T MarkDanger<T>(T item) where T : class
+        {
+            var mi = item as ToolStripItem; if (mi != null) mi.Tag = DangerTag;
+            var b = item as Button; if (b != null) { b.Tag = DangerTag; b.ForeColor = Danger; }
+            return item;
+        }
+
+        private class MenuRenderer : ToolStripRenderer
+        {
+            protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+            { using (var b = new SolidBrush(Card)) e.Graphics.FillRectangle(b, e.AffectedBounds); }
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+            { using (var p = new Pen(Border)) e.Graphics.DrawRectangle(p, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1); }
+            protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+            {
+                if (!e.Item.Selected || !e.Item.Enabled) return;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var path = RoundRect(new RectangleF(3, 1, e.Item.Width - 7, e.Item.Height - 3), RadiusControl - 1))
+                using (var b = new SolidBrush(Hover)) e.Graphics.FillPath(b, path);
+            }
+            protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+            { e.TextColor = !e.Item.Enabled ? Muted : (e.Item.Tag as string) == DangerTag ? Danger : Text; base.OnRenderItemText(e); }
+            // the default tick is a dark glyph that vanishes on a dark menu: draw an accent tick instead
+            protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+            {
+                var r = e.ImageRectangle; var g = e.Graphics;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                float s = Math.Min(r.Width, r.Height) * 0.7f, x = r.X + (r.Width - s) / 2, y = r.Y + (r.Height - s) / 2;
+                using (var p = new Pen(Accent, Math.Max(2f, s / 7f)) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round, LineJoin = System.Drawing.Drawing2D.LineJoin.Round })
+                    g.DrawLines(p, new[] { new PointF(x + s * 0.15f, y + s * 0.55f), new PointF(x + s * 0.42f, y + s * 0.8f), new PointF(x + s * 0.88f, y + s * 0.22f) });
+            }
+            protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+            { using (var p = new Pen(Border)) e.Graphics.DrawLine(p, 4, e.Item.Height / 2, e.Item.Width - 4, e.Item.Height / 2); }
         }
 
         public static Label MutedLabel(string text)
@@ -102,12 +215,21 @@ namespace Konbini
                 childBg = Card;
                 c.Invalidate();
             }
+            else if (c is RoundButton)
+            {
+                c.BackColor = bg; c.ForeColor = Text; c.Invalidate();   // drawn from the theme palette in OnPaint
+            }
             else if (c is Button)
             {
                 var b = (Button)c;
                 if (tag == Primary)
                 {
                     b.BackColor = Accent; b.ForeColor = Color.White;
+                }
+                else if (tag == DangerTag)
+                {
+                    b.BackColor = Input; b.ForeColor = b.Enabled ? Danger : Muted; b.FlatAppearance.BorderColor = Border;
+                    b.FlatAppearance.MouseOverBackColor = Hover; b.FlatAppearance.MouseDownBackColor = Selected;
                 }
                 else
                 {
@@ -135,12 +257,13 @@ namespace Konbini
                 bb.FlatAppearance.CheckedBackColor = Input;
                 bb.FlatAppearance.MouseOverBackColor = bg;
                 c.BackColor = bg; c.ForeColor = Text;
+                HookGlyph(bb);
             }
             else if (c is TextBox)
             {
                 c.BackColor = Input; c.ForeColor = Text;
                 // A framed input (Ui.Frame) draws its own border around a borderless box.
-                ((TextBox)c).BorderStyle = c.Parent is FramedInput ? BorderStyle.None : BorderStyle.FixedSingle;
+                ((TextBox)c).BorderStyle = c.Parent is InputFrame ? BorderStyle.None : BorderStyle.FixedSingle;
                 Ui.WordDelete((TextBox)c);
                 NativeTheme(c, IsDark ? "DarkMode_CFD" : null);
             }
@@ -179,6 +302,11 @@ namespace Konbini
                 c.BackColor = bg;
                 if (c is SlimProgress) c.Invalidate();
             }
+            var sc = c as ScrollableControl;
+            if (sc != null && sc.AutoScroll && !SlimScrolling.Attach(c)) ScrollbarTheme(sc);
+            var tb = c as TextBoxBase;
+            if (tb != null && tb.Multiline && !SlimScrolling.Attach(c)) ScrollbarTheme(tb);
+            if (c is ListView || c is ListBox || c is TreeView) SlimScrolling.Attach(c);
             foreach (Control child in c.Controls) Apply(child, c is ListView ? c.BackColor : childBg);
         }
 
@@ -193,8 +321,57 @@ namespace Konbini
 
         private static void WhenCreated(Control c, Action a)
         {
-            if (c.IsHandleCreated) a(); else c.HandleCreated += delegate { a(); };
+            if (c.IsHandleCreated) { a(); return; }
+            // One handle-created hook per control and call site: a later call only replaces the pending action,
+            // so repeated Theme.Apply on a handle-less control doesn't pile up handlers.
+            var key = a.Method;
+            PendingCreate box;
+            if (!pendingCreate.TryGetValue(c, out box)) { box = new PendingCreate(); pendingCreate.Add(c, box); }
+            bool had = box.Actions.ContainsKey(key);
+            box.Actions[key] = a;
+            if (had) return;
+            if (box.Hooked) return;
+            box.Hooked = true;
+            c.HandleCreated += delegate { foreach (var act in new List<Action>(box.Actions.Values)) act(); box.Actions.Clear(); box.Hooked = false; };
         }
+
+        private class PendingCreate { public readonly Dictionary<System.Reflection.MethodInfo, Action> Actions = new Dictionary<System.Reflection.MethodInfo, Action>(); public bool Hooked; }
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, PendingCreate> pendingCreate = new System.Runtime.CompilerServices.ConditionalWeakTable<Control, PendingCreate>();
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, object> scrollHooked = new System.Runtime.CompilerServices.ConditionalWeakTable<Control, object>();
+
+        /// <summary>Dark scrollbars on every auto-scrolling panel (the default is a white bar). Re-applied when the handle is
+        /// made, the colours change, or the size changes (a bar that appears later picks up the theme then).</summary>
+        internal static void NativeScrollbar(Control c) { ScrollbarTheme(c); }
+
+        private static void ScrollbarTheme(Control c)
+        {
+            object seen;
+            if (!scrollHooked.TryGetValue(c, out seen))
+            {
+                var st = new SbState();
+                scrollHooked.Add(c, st);
+                seen = st;
+                // SetWindowTheme only when the theme (or the window handle) changed, not on every size tick.
+                EventHandler again = delegate { ApplySb(c, st); };
+                c.HandleCreated += delegate { st.Applied = false; ApplySb(c, st); };
+                c.BackColorChanged += again; c.SizeChanged += again;
+            }
+            ApplySb(c, (SbState)seen);
+        }
+
+        private class SbState { public bool Applied, Dark; }
+
+        private static void ApplySb(Control c, SbState st)
+        {
+            if (!c.IsHandleCreated) return;
+            if (st.Applied && st.Dark == IsDark) return;
+            try { SetWindowTheme(c.Handle, IsDark ? "DarkMode_Explorer" : null, null); st.Applied = true; st.Dark = IsDark; } catch { }
+        }
+
+        /// <summary>Gives a Dock=Fill scrollable control (panel, list, tree, multi-line text box) the slim themed scrollbar in place of
+        /// the native one. Safe to call repeatedly; the swap happens when the app is idle (SlimScrolling.Flush() does it now).</summary>
+        public static bool SlimScroll(Control c) { return SlimScrolling.Attach(c, true); }
 
         internal static void NativeTheme(Control c, string name)
         {
@@ -216,21 +393,8 @@ namespace Konbini
             });
         }
 
-        // Dark title bar + Windows 11 rounded corners; silently ignored elsewhere.
-        public static void TitleBar(Form f)
-        {
-            WhenCreated(f, () =>
-            {
-                try
-                {
-                    int v = IsDark ? 1 : 0; DwmSetWindowAttribute(f.Handle, 20, ref v, 4);
-                    int round = 2; DwmSetWindowAttribute(f.Handle, 33, ref round, 4);
-                    int caption = ColorTranslator.ToWin32(IsDark ? Sidebar : Color.White);
-                    DwmSetWindowAttribute(f.Handle, 35, ref caption, 4);
-                }
-                catch { }
-            });
-        }
+        /// <summary>Kept for old callers: same as Window.</summary>
+        public static void TitleBar(Form f) { Window(f); }
 
         public static GraphicsPath RoundRect(RectangleF r, float radius)
         {
@@ -249,19 +413,19 @@ namespace Konbini
     public class Card : Panel
     {
         private string title;
-        public int Radius = 10;
+        public int Radius = Theme.RadiusCard;
 
         public Card()
         {
             DoubleBuffered = true;
             ResizeRedraw = true;
-            Padding = new Padding(14, 12, 14, 12);
+            Padding = new Padding(Theme.Space(4), Theme.Space(3), Theme.Space(4), Theme.Space(3));
         }
 
         public string Title
         {
             get { return title; }
-            set { title = value; Padding = new Padding(14, string.IsNullOrEmpty(value) ? 12 : 38, 14, 12); Invalidate(); }
+            set { title = value; Padding = new Padding(Theme.Space(4), string.IsNullOrEmpty(value) ? Theme.Space(3) : Theme.Px(40), Theme.Space(4), Theme.Space(3)); Invalidate(); }
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -276,17 +440,17 @@ namespace Konbini
                 g.DrawPath(pen, path);
             }
             if (!string.IsNullOrEmpty(title))
-                TextRenderer.DrawText(g, title.ToUpperInvariant(), Theme.Small, new Point(14, 14), Theme.Muted);
+                TextRenderer.DrawText(g, title.ToUpperInvariant(), Theme.Small, new Point(Theme.Space(4), Theme.Space(4)), Theme.Muted);
         }
     }
 
     // Thin rounded progress bar in the accent colour.
     /// <summary>A borderless TextBox centred in a panel that draws the border, so the input can be any height
     /// (a plain single-line TextBox is always exactly one line tall). Made by Ui.Frame.</summary>
-    public class FramedInput : Panel
+    public class InputFrame : Panel
     {
         public readonly TextBox Box;
-        public FramedInput(TextBox box)
+        public InputFrame(TextBox box)
         {
             Box = box;
             DoubleBuffered = true; ResizeRedraw = true;
@@ -306,14 +470,18 @@ namespace Konbini
         }
         protected override void OnPaint(PaintEventArgs e)
         {
+            var g = e.Graphics;
             Box.BackColor = Theme.Input;
-            using (var b = new SolidBrush(Theme.Input)) e.Graphics.FillRectangle(b, ClientRectangle);
-            using (var p = new Pen(Box.Focused ? Theme.Accent : Theme.Border)) e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+            using (var b = new SolidBrush(Parent != null ? Parent.BackColor : Theme.Bg)) g.FillRectangle(b, ClientRectangle);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var path = Theme.RoundRect(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Theme.RadiusControl))
+            using (var fill = new SolidBrush(Theme.Input))
+            using (var p = new Pen(Box.Focused ? Theme.Accent : Theme.Border)) { g.FillPath(fill, path); g.DrawPath(p, path); }
         }
     }
 
     /// <summary>A drop-down list whose closed box is painted entirely here, double-buffered: background, selected
-    /// text, chevron and a 1 px border matching FramedInput. Nothing native is drawn over or clipped, so it doesn't
+    /// text, chevron and a 1 px border matching InputFrame. Nothing native is drawn over or clipped, so it doesn't
     /// flicker on hover, and its size comes only from Width and ItemHeight. The open list uses DrawItem as usual.</summary>
     public class FlatCombo : ComboBox
     {
@@ -326,23 +494,37 @@ namespace Konbini
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         }
 
+        // With larger text the fixed widths set by tools would cut the words off: grow to fit the longest item.
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (Settings.TextScale <= 100 || Items.Count == 0) return;
+            int w = 0;
+            foreach (var it in Items) w = Math.Max(w, TextRenderer.MeasureText(GetItemText(it), Font).Width);
+            Width = Math.Max(Width, w + Math.Max(16, Height * 3 / 4) + 18);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             var r = ClientRectangle;
             Color bg = Theme.Input, fg = Enabled ? Theme.Text : Theme.Muted;
-            using (var b = new SolidBrush(bg)) g.FillRectangle(b, r);
+            Color pbg = Parent != null ? Parent.BackColor : Theme.Bg;
+            using (var b = new SolidBrush(pbg)) g.FillRectangle(b, r);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var path = Theme.RoundRect(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Theme.RadiusControl))
+            using (var b = new SolidBrush(bg)) g.FillPath(b, path);
             int arrowW = Math.Max(16, Height * 3 / 4);
             string text = SelectedIndex >= 0 ? GetItemText(SelectedItem) : Text;
-            TextRenderer.DrawText(g, text, Font, new Rectangle(6, 0, Math.Max(0, Width - arrowW - 8), Height), fg, bg,
+            TextRenderer.DrawText(g, text, Font, new Rectangle(8, 0, Math.Max(0, Width - arrowW - 10), Height), fg, bg,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             float cx = Width - arrowW / 2f - 2, cy = Height / 2f, rr = Math.Max(3f, Height / 8f);
             using (var p = new Pen(hover || DroppedDown ? Theme.Text : Theme.Muted, 1.6f))
                 g.DrawLines(p, new[] { new PointF(cx - rr, cy - rr / 2), new PointF(cx, cy + rr / 2), new PointF(cx + rr, cy - rr / 2) });
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
             Color border = Focused || DroppedDown ? Theme.Accent : hover ? Theme.Muted : Theme.Border;
-            using (var p = new Pen(border)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+            using (var path = Theme.RoundRect(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Theme.RadiusControl))
+            using (var p = new Pen(border)) g.DrawPath(p, path);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
         }
 
         // Items in the open list, in the theme's colours.
@@ -361,7 +543,7 @@ namespace Konbini
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover) { hover = false; Invalidate(); } }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
-        protected override void OnDropDown(EventArgs e) { base.OnDropDown(e); Invalidate(); }
+        protected override void OnDropDown(EventArgs e) { base.OnDropDown(e); Invalidate(); Theme.RoundComboList(this); }
         protected override void OnDropDownClosed(EventArgs e) { base.OnDropDownClosed(e); Invalidate(); }
         protected override void OnSelectedIndexChanged(EventArgs e) { base.OnSelectedIndexChanged(e); Invalidate(); }
     }

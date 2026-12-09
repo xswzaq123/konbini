@@ -10,6 +10,12 @@ namespace Konbini.Conversion
     // Minimal bridge to Windows Runtime APIs (built into Windows 10/11) without the SDK-only helper assemblies.
     public static class WinRT
     {
+        /// <summary>Releases a WinRT object's native resources now (for types the in-box metadata doesn't project as IDisposable).</summary>
+        public static void Release(object o)
+        {
+            try { if (o != null && System.Runtime.InteropServices.Marshal.IsComObject(o)) System.Runtime.InteropServices.Marshal.FinalReleaseComObject(o); } catch (Exception) { }
+        }
+
         private static void Spin(IAsyncInfo i, int timeoutMs)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -41,6 +47,21 @@ namespace Konbini.Conversion
         // Long media transcodes can legitimately take a while.
         public static void Await<P>(IAsyncActionWithProgress<P> op)
         { var e = new ManualResetEventSlim(); op.Completed = (a, s) => e.Set(); Wait(op, e, 3 * 60 * 60 * 1000); op.GetResults(); }
+
+        /// <summary>Like Await, but polls `cancelled` and cancels the Windows operation when it turns true (throws OperationCanceledException).</summary>
+        public static void Await<P>(IAsyncActionWithProgress<P> op, Func<bool> cancelled)
+        {
+            if (cancelled == null) { Await(op); return; }
+            var e = new ManualResetEventSlim(); op.Completed = (a, s) => e.Set();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (!e.Wait(150))
+            {
+                if (cancelled()) { op.Cancel(); break; }
+                if (sw.ElapsedMilliseconds > 3 * 60 * 60 * 1000) break;
+            }
+            Wait(op, e, 60 * 1000);
+            op.GetResults();
+        }
 
         public static StorageFile Open(string path) { return Await(StorageFile.GetFileFromPathAsync(Path.GetFullPath(path))); }
 

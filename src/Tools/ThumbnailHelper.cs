@@ -119,7 +119,7 @@ namespace Konbini
 
             var scoreCard = new Card { Title = "READABILITY CHECK", Dock = DockStyle.Fill, Margin = Padding.Empty };
             // The score sits on the card's heading line, right-aligned, so the list of checks gets the whole body.
-            scoreLabel = new Label { AutoSize = true, Font = new Font(Theme.Body.FontFamily, 13f, FontStyle.Bold), Text = "", Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            scoreLabel = new Label { AutoSize = true, Font = new Font(Theme.Body.FontFamily, Theme.Pt(13f), FontStyle.Bold), Text = "", Anchor = AnchorStyles.Top | AnchorStyles.Right };
             Action placeScore = () => scoreLabel.Location = new Point(scoreCard.ClientSize.Width - scoreCard.Padding.Right - scoreLabel.Width, Math.Max(4, (scoreCard.Padding.Top - scoreLabel.Height) / 2 + 1));
             scoreCard.Resize += delegate { placeScore(); };
             scoreLabel.SizeChanged += delegate { placeScore(); };
@@ -188,8 +188,6 @@ namespace Konbini
             {
                 var sc = p;
                 sc.AutoScroll = false; sc.HorizontalScroll.Maximum = 0; sc.HorizontalScroll.Visible = false; sc.HorizontalScroll.Enabled = false; sc.AutoScroll = true;
-                EventHandler theme = delegate { if (sc.IsHandleCreated) Theme.NativeTheme(sc, Theme.IsDark ? "DarkMode_Explorer" : null); };
-                sc.HandleCreated += theme; sc.BackColorChanged += theme;
             }
 
             openBtn.Click += delegate { OpenDialog(); };
@@ -213,6 +211,7 @@ namespace Konbini
                 DragEnter += (s, e) => { e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; };
                 DragDrop += (s, e) => { var f = e.Data.GetData(DataFormats.FileDrop) as string[]; if (f != null) AddFiles(f); };
             }
+            Ui.FrameBoxes(this);
             Theme.Apply(this);
             rowOrders.Add(viewMode.Parent.Controls.Cast<Control>().ToArray());
             rowOrders.Add(titleBox.Parent.Parent.Controls.Cast<Control>().ToArray());
@@ -253,7 +252,7 @@ namespace Konbini
                     Open(path);
                 }
             }
-            catch (Exception ex) { MessageBox.Show(FindForm(), "Couldn't paste the image: " + BatchImagePanel.FriendlyError(ex), "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            catch (Exception ex) { Theme.Message(FindForm(), "Couldn't paste the image: " + BatchImagePanel.FriendlyError(ex), "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 
         private bool IsPasted { get { return report != null && pastedDir != null && report.Path.StartsWith(pastedDir, StringComparison.OrdinalIgnoreCase); } }
@@ -316,9 +315,9 @@ namespace Konbini
             int h = line + Math.Max(10, line * 2 / 3);
             foreach (var c in inputs)
             {
-                var ctl = c is TextBox && c.Parent is FramedInput ? c.Parent : c;
+                var ctl = c is TextBox && c.Parent is InputFrame ? c.Parent : c;
                 ctl.Margin = new Padding(ctl.Margin.Left, 3, ctl.Margin.Right, 3);
-                if (ctl is FramedInput) ctl.Height = h;
+                if (ctl is InputFrame) ctl.Height = h;
                 var cb = c as ComboBox;
                 // A drop-down's height is its item height plus its frame, and only an owner-drawn one lets us set that.
                 if (cb != null)
@@ -493,7 +492,7 @@ namespace Konbini
                 {
                     if (id != job) { drop(); return; }
                     makeBtn.Enabled = openBtn.Enabled = true;
-                    if (error != null) { status.Text = ""; MessageBox.Show(FindForm(), error, "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    if (error != null) { status.Text = ""; drop(); Theme.Message(FindForm(), error, "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
                     if (r != null)
                     {
                         // A new picture: the old ideas were made from the old one.
@@ -538,7 +537,7 @@ namespace Konbini
 
         private void AddHint()
         {
-            var hint = new Label { AutoSize = true, Font = new Font(Theme.Body.FontFamily, 12f), UseMnemonic = false, Margin = new Padding(4, 20, 0, 0), MaximumSize = new Size(520, 0),
+            var hint = new Label { AutoSize = true, Font = new Font(Theme.Body.FontFamily, Theme.Pt(12f)), UseMnemonic = false, Margin = new Padding(4, 20, 0, 0), MaximumSize = new Size(520, 0),
                 Text = "Open your thumbnail or a frame from the video, drop it anywhere on this page, or paste a screenshot with Ctrl+V.\n\nYou'll get a batch of ideas: your picture in different genres' looks with different text. Keep the promising ones, ask for more like them, or make a whole new batch, as often as you like. Each is previewed the way YouTube shows it, next to other videos." };
             hint.Tag = "muted";
             tiles.Controls.Add(hint);
@@ -679,7 +678,6 @@ namespace Konbini
                 }
             }
             Theme.Apply(tiles);
-            if (tiles.IsHandleCreated) Theme.NativeTheme(tiles, Theme.IsDark ? "DarkMode_Explorer" : null);
             tiles.ResumeLayout();
         }
 
@@ -768,7 +766,7 @@ namespace Konbini
         private void AddLinks()
         {
             string text = null;
-            using (var f = new Form { Text = "Add YouTube videos", FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent, AutoScaleMode = AutoScaleMode.Dpi, Font = Theme.Body, ClientSize = new Size(520, 300) })
+            using (var f = new ThemedForm { Text = "Add YouTube videos", FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent, AutoScaleMode = AutoScaleMode.Dpi, Font = Theme.Body, ClientSize = new Size(520, 300) })
             {
                 var lay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(12) };
                 lay.RowStyles.Add(new RowStyle(SizeType.AutoSize)); lay.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); lay.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -786,7 +784,7 @@ namespace Konbini
                 text = box.Text;
             }
             var ids = ThumbPicks.ParseIds(text);
-            if (ids.Count == 0) { MessageBox.Show(FindForm(), "No YouTube video links were found in that text.", "Thumbnail Helper"); return; }
+            if (ids.Count == 0) { Theme.Message(FindForm(), "No YouTube video links were found in that text.", "Thumbnail Helper"); return; }
             status.Text = "Downloading " + ids.Count + " thumbnail" + (ids.Count == 1 ? "" : "s") + "…";
             addLinksBtn.Enabled = false;
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
@@ -826,16 +824,16 @@ namespace Konbini
             if (added.Count > 0 && looks.SelectedIndex != looks.Items.Count - 1 && report != null)
                 status.Text += " Pick \"Like my examples\" in Looks to make ideas in their style.";
             if (viewMode.SelectedIndex == 3) ShowTiles();
-            if (errors.Count > 0) MessageBox.Show(FindForm(), "Some couldn't be added:\n\n" + string.Join("\n", errors.Take(10).ToArray()), "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (errors.Count > 0) Theme.Message(FindForm(), "Some couldn't be added:\n\n" + string.Join("\n", errors.Take(10).ToArray()), "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         private void ClearPicks()
         {
             if (picks == null) LoadPicks();
             if (picks.Count == 0) return;
-            if (MessageBox.Show(FindForm(), "Remove all " + picks.Count + " picks from the feed? Downloaded YouTube thumbnails are deleted from the cache; your own image files aren't touched.", "Thumbnail Helper", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (Theme.Message(FindForm(), "Remove all " + picks.Count + " picks from the feed? Downloaded YouTube thumbnails are deleted from the cache; your own image files aren't touched.", "Thumbnail Helper", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             lock (refStyles) refStyles.Clear();
-            try { ThumbPicks.Clear(); } catch (Exception ex) { MessageBox.Show(FindForm(), "Couldn't clear: " + BatchImagePanel.FriendlyError(ex), "Thumbnail Helper"); }
+            try { ThumbPicks.Clear(); } catch (Exception ex) { Theme.Message(FindForm(), "Couldn't clear: " + BatchImagePanel.FriendlyError(ex), "Thumbnail Helper"); }
             LoadPicks();
             ShowTiles();
         }
@@ -870,7 +868,7 @@ namespace Konbini
                     try { Directory.CreateDirectory(ThumbPicks.Dir); sq.Save(Path.Combine(ThumbPicks.Dir, "channel-icon.png"), ImageFormat.Png); } catch (Exception) { }
                     ShowTiles();
                 }
-                catch (Exception) { MessageBox.Show(FindForm(), "That file isn't a readable image.", "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                catch (Exception) { Theme.Message(FindForm(), "That file isn't a readable image.", "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             }
         }
 
@@ -984,14 +982,14 @@ namespace Konbini
             {
                 if (d.ShowDialog(FindForm()) != DialogResult.OK) return;
                 if (report != null && string.Equals(Path.GetFullPath(d.FileName), Path.GetFullPath(report.Path), StringComparison.OrdinalIgnoreCase))
-                { MessageBox.Show(FindForm(), "Choose a different name so your original isn't replaced.", "Thumbnail Helper"); return; }
+                { Theme.Message(FindForm(), "Choose a different name so your original isn't replaced.", "Thumbnail Helper"); return; }
                 try
                 {
                     long size = Save(v.Image, d.FileName);
                     status.Text = "Saved " + Path.GetFileName(d.FileName) + " (1920×1080, " + ImageUtil.FormatBytes(size) + ")." +
                         (size > MaxBytes ? " It's over YouTube's 2 MB limit: export as JPEG instead." : "");
                 }
-                catch (Exception ex) { MessageBox.Show(FindForm(), "Couldn't save: " + BatchImagePanel.FriendlyError(ex), "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                catch (Exception ex) { Theme.Message(FindForm(), "Couldn't save: " + BatchImagePanel.FriendlyError(ex), "Thumbnail Helper", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             }
         }
 

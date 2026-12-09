@@ -57,7 +57,7 @@ namespace Konbini.Video
 
         // ---- Job object: ffmpeg is killed automatically if Konbini exits or crashes. ----
         private static IntPtr job = IntPtr.Zero;
-        private static void AddToJob(Process p)
+        internal static void AddToJob(Process p)
         {
             try
             {
@@ -79,6 +79,30 @@ namespace Konbini.Video
             }
             catch { }
         }
+
+        /// <summary>Puts the process in a job of its own that kills it and everything it started when the handle is closed
+        /// (see CloseJob). Returns IntPtr.Zero if that failed; the process is still in Konbini's main job.</summary>
+        internal static IntPtr AddToOwnJob(Process p)
+        {
+            try
+            {
+                IntPtr h = CreateJobObject(IntPtr.Zero, null);
+                if (h == IntPtr.Zero) return IntPtr.Zero;
+                var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+                info.BasicLimitInformation.LimitFlags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                int len = Marshal.SizeOf(info);
+                IntPtr ptr = Marshal.AllocHGlobal(len);
+                try { Marshal.StructureToPtr(info, ptr, false); SetInformationJobObject(h, 9, ptr, (uint)len); }
+                finally { Marshal.FreeHGlobal(ptr); }
+                if (!AssignProcessToJobObject(h, p.Handle)) { CloseHandleJob(h); return IntPtr.Zero; }
+                return h;
+            }
+            catch { return IntPtr.Zero; }
+        }
+
+        /// <summary>Closing the handle of an own job kills every process still in it.</summary>
+        internal static void CloseJob(IntPtr h) { if (h != IntPtr.Zero) CloseHandleJob(h); }
+        [DllImport("kernel32.dll", EntryPoint = "CloseHandle")] static extern bool CloseHandleJob(IntPtr h);
 
         private static readonly List<Process> running = new List<Process>();
         public static int RunningCount { get { lock (running) return running.Count; } }
@@ -231,8 +255,10 @@ namespace Konbini.Video
             {
                 AddToJob(p);
                 var so = p.StandardOutput.ReadToEndAsync();
-                text = p.StandardError.ReadToEnd();
+                var se = p.StandardError.ReadToEndAsync();   // async, so the timeout below can actually fire
                 if (!p.WaitForExit(30000)) { try { p.Kill(); } catch { } }
+                se.Wait(2000);
+                text = se.IsCompleted ? se.Result : "";
                 so.Wait(1000);
             }
             var info = new ProbeInfo();

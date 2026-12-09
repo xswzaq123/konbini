@@ -193,6 +193,7 @@ namespace Konbini.Video
                 // Let the queued sound finish before reporting the end.
                 var w = wave; if (w != null) w.Drain(() => stopping);
                 Playing = false;
+                Stop();   // release the pipes, sound device and ffmpeg lease now, not at the next Play/Dispose
                 var e = Ended; if (e != null) e();
             }
         }

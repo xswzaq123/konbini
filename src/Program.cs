@@ -8,8 +8,33 @@ namespace Konbini
 {
     static class Program
     {
+        // One Konbini per Windows user session. A second launch asks the first window to come forward and exits.
+        static readonly string InstanceName = @"Local\Konbini-single-instance";
+        internal static readonly int ShowMessage = RegisterWindowMessage("Konbini-show-window");
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern int RegisterWindowMessage(string name);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr w, IntPtr l);
+
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
+        {
+            // After "Restart now" the new copy waits for the old one to release the lock instead of treating it as a second instance.
+            bool restarted = Array.IndexOf(args, "--restarted") >= 0, first;
+            using (var instance = new System.Threading.Mutex(false, InstanceName))
+            {
+                try { first = instance.WaitOne(restarted ? 15000 : 0); } catch (System.Threading.AbandonedMutexException) { first = true; }
+                if (!first)
+                {
+                    PostMessage((IntPtr)0xFFFF, ShowMessage, IntPtr.Zero, IntPtr.Zero);   // HWND_BROADCAST
+                    return;
+                }
+                try { Run(); } finally { instance.ReleaseMutex(); }
+            }
+        }
+
+        static void Run()
         {
             Settings.Load();
             Theme.Refresh();
@@ -19,7 +44,7 @@ namespace Konbini
         }
     }
 
-    public class MainForm : Form
+    public class MainForm : ThemedForm
     {
         private readonly List<ITool> tools = ToolRegistry.All();
         private readonly HomeTool home = new HomeTool();
@@ -31,6 +56,11 @@ namespace Konbini
         private readonly Dictionary<ITool, Control> views = new Dictionary<ITool, Control>();
         private Control settingsView;
         private Panel sidebar, searchBox;
+        private WorkspaceSwitch wsSwitch;
+        private Notes.NotesWorkspace notes;
+        private Control[] toolSide;
+        private bool inNotes;
+        private ITool toolBeforeNotes;
 
         public MainForm()
         {
@@ -40,15 +70,15 @@ namespace Konbini
             ApplyStartSize();
             Font = Theme.Body;
 
-            sidebar = new Panel { Dock = DockStyle.Left, Width = 232, Padding = new Padding(14, 16, 14, 12), Tag = Theme.SidebarTag };
-            var brand = new Label { Text = "◆ Konbini", Dock = DockStyle.Top, Height = 46, ForeColor = Color.White,
-                Font = new Font("Segoe UI Semibold", 14f), Padding = new Padding(2, 0, 0, 0), Cursor = Cursors.Hand };
-            brand.Click += delegate { GoHome(); };
+            sidebar = new Panel { Dock = DockStyle.Left, Width = 232 + (Theme.Px(232) - 232) * 2 / 3, Padding = new Padding(14, 16, 14, 12), Tag = Theme.SidebarTag };
+            var brand = new Label { Text = "◆ Konbini", Dock = DockStyle.Top, Height = Theme.Px(46), ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", Theme.Pt(14f)), Padding = new Padding(2, 0, 0, 0), Cursor = Cursors.Hand };
+            brand.Click += delegate { if (inNotes) SwitchWorkspace(false); else GoHome(); };
             HomeTool.Tools = tools.Where(Settings.IsEnabled).ToList();
             HomeTool.Open = OpenToolWith;
             HomeTool.PanelFor = PanelFor;
             // Borderless search field inside a padded "pill" so it doesn't get the harsh system border.
-            searchBox = new Panel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(10, 8, 10, 6) };
+            searchBox = new Panel { Dock = DockStyle.Top, Height = Theme.Px(34), Padding = new Padding(10, 8, 10, 6) };
             search = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Font = Theme.Body };
             searchBox.Controls.Add(search);
             searchBox.Paint += (s, e) =>
@@ -60,11 +90,17 @@ namespace Konbini
             SetCue(search, "Search tools…");
             var gap = new Panel { Dock = DockStyle.Top, Height = 14 };
             nav = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None,
-                DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 34, IntegralHeight = false };
+                DrawMode = DrawMode.OwnerDrawVariable, ItemHeight = Theme.Px(34), IntegralHeight = false };
+            // Group headers get their own taller rows: room above for a divider, the heading sitting just over its tools.
+            nav.MeasureItem += (s, e) =>
+            {
+                bool header = e.Index >= 0 && e.Index < nav.Items.Count && nav.Items[e.Index] is string;
+                e.ItemHeight = !header ? Theme.Px(34) : e.Index > 0 && !(nav.Items[e.Index - 1] is HomeTool) ? HeaderRow : HeaderRow - 14;
+            };
             nav.DrawItem += DrawNavItem;
-            // With many tools the list scrolls; give its scrollbar the dark style in dark mode (it follows recolouring).
-            nav.BackColorChanged += delegate { Theme.NativeTheme(nav, Theme.IsDark ? "DarkMode_Explorer" : null); };
-            Theme.NativeTheme(nav, Theme.IsDark ? "DarkMode_Explorer" : null);
+            HookFavorites();
+            // With many tools the list scrolls: the slim themed scrollbar replaces the native one.
+            Theme.SlimScroll(nav);
             nav.SelectedIndexChanged += delegate
             {
                 if (reverting) return;
@@ -73,11 +109,17 @@ namespace Konbini
                 if (BlockedByRun()) { reverting = true; try { nav.SelectedItem = currentTool; if (nav.SelectedItem != currentTool) nav.ClearSelected(); } finally { reverting = false; } return; }
                 ShowTool(t);
             };
-            settingsBtn = new Button { Text = "⚙   Settings", Dock = DockStyle.Bottom, Height = 38, FlatStyle = FlatStyle.Flat,
+            settingsBtn = new Button { Text = "⚙   Settings", Dock = DockStyle.Bottom, Height = Theme.Px(38), FlatStyle = FlatStyle.Flat,
                 TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0), Cursor = Cursors.Hand };
             settingsBtn.FlatAppearance.BorderSize = 0;
             settingsBtn.Click += delegate { if (content.Controls.Count == 0 || content.Controls[0] != settingsView) { if (!BlockedByRun()) ShowSettings(); } };
-            sidebar.Controls.Add(nav); sidebar.Controls.Add(gap); sidebar.Controls.Add(search); sidebar.Controls.Add(brand);
+            sidebar.Controls.Add(nav); sidebar.Controls.Add(gap); sidebar.Controls.Add(search); SlimScrolling.AttachNow(nav);
+            toolSide = new Control[] { nav, gap, search };
+            // Tools | Notes, under the brand (docked controls added later sit higher). Hidden while Notes is off.
+            wsSwitch = new WorkspaceSwitch { Dock = DockStyle.Top, Height = Theme.Px(44), Visible = Settings.IsEnabled(Settings.NotesName) };
+            wsSwitch.Picked += delegate { SwitchWorkspace(wsSwitch.NotesSelected); };
+            sidebar.Controls.Add(wsSwitch);
+            sidebar.Controls.Add(brand);
             // A divider and some space so Settings doesn't read as one more tool in the list
             settingsRule = new Panel { Dock = DockStyle.Bottom, Height = 1 };
             sidebar.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 6, BackColor = Color.Transparent });
@@ -90,14 +132,127 @@ namespace Konbini
             Controls.Add(sidebar);
 
             search.TextChanged += delegate { Populate(); };
+            // Esc clears the search; Enter opens the first match.
+            search.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Escape && search.TextLength > 0) { search.Clear(); e.Handled = e.SuppressKeyPress = true; }
+                else if (e.KeyCode == Keys.Enter && search.TextLength > 0)
+                {
+                    foreach (var it in nav.Items) if (it is ITool && !(it is HomeTool)) { nav.SelectedItem = it; break; }
+                    e.Handled = e.SuppressKeyPress = true;
+                }
+            };
             Populate();
             GoHome();
 
             ApplyTheme();
             Settings.Changed += OnSettingsChanged;
+            if (Settings.LastWorkspace == "notes" && Settings.IsEnabled(Settings.NotesName)) SwitchWorkspace(true);
         }
 
-        private void OnSettingsChanged(object s, EventArgs e) { ApplyTheme(); ApplyToolSettings(); }
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.K)) { ShowPalette(); return true; }
+            if (inNotes && notes != null && content.Controls.Count > 0 && content.Controls[0] == notes.View && notes.HandleKey(keyData)) return true;
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        /// <summary>Ctrl+K: tools, Settings and actions in one searchable list.</summary>
+        private void ShowPalette()
+        {
+            var items = new List<PaletteItem>();
+            Action<ITool> add = t => items.Add(new PaletteItem("Tool", t.Name, t.Category, () => { if (inNotes) SwitchWorkspace(false); ShowTool(t); }));
+            add(home);
+            foreach (var t in tools.Where(Settings.IsEnabled)) add(t);
+            items.Add(new PaletteItem("Action", "Open Settings", "Action", () => { if (inNotes) SwitchWorkspace(false); ShowSettings(); }));
+            items.Add(new PaletteItem("Action", "Toggle dark / light theme", "Action", () => { Settings.ThemeMode = Theme.IsDark ? Settings.ThemeLight : Settings.ThemeDark; Settings.Save(); }));
+            items.Add(new PaletteItem("Action", "Open settings folder", "Action", () => { try { Shell.OpenFolder(System.IO.Path.GetDirectoryName(Settings.FilePath)); } catch (Exception ex) { Theme.Message(this, "Couldn't open the folder: " + ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); } }));
+            if (Settings.IsEnabled(Settings.NotesName))
+            {
+                items.Add(new PaletteItem("Action", inNotes ? "Switch to Tools" : "Switch to Notes", "Workspace", () => SwitchWorkspace(!inNotes)));
+                items.Add(new PaletteItem("Action", "New note", "Notes", () => { if (!inNotes) SwitchWorkspace(true); if (notes != null) notes.CmdNewNote(); }));
+                items.Add(new PaletteItem("Action", "New board", "Notes", () => { if (!inNotes) SwitchWorkspace(true); if (notes != null) notes.CmdNewBoard(); }));
+            }
+            using (var p = new CommandPalette(items))
+            {
+                Theme.Apply(p);
+                p.Location = new Point(Left + (Width - p.Width) / 2, Top + Theme.Px(110));
+                if (p.ShowDialog(this) == DialogResult.OK && p.Chosen != null) { var run = p.Chosen.Run; BeginInvoke((Action)(() => run())); }
+            }
+        }
+
+        private void UpdateTitle()
+        {
+            string cur = inNotes && notes != null ? notes.CurrentRel : null;
+            Text = cur != null ? System.IO.Path.GetFileNameWithoutExtension(cur) + " — Konbini" : "Konbini — Tool Library";
+        }
+
+        /// <summary>Swaps the sidebar between Tools and Notes. Each keeps its own page: Tools returns to the last tool.</summary>
+        private void SwitchWorkspace(bool toNotes)
+        {
+            FreezeForm();
+            try { SwitchWorkspaceCore(toNotes); } finally { ThawForm(); }
+        }
+
+        private void SwitchWorkspaceCore(bool toNotes)
+        {
+            if (toNotes == inNotes) { if (toNotes && notes != null) ShowPage(notes.View); wsSwitch.NotesSelected = inNotes; return; }
+            if (toNotes && !Settings.IsEnabled(Settings.NotesName)) { wsSwitch.NotesSelected = false; return; }
+            if (toNotes && BlockedByRun()) { wsSwitch.NotesSelected = false; return; }
+            sidebar.SuspendLayout();
+            if (toNotes)
+            {
+                if (notes == null)
+                {
+                    notes = new Notes.NotesWorkspace();
+                    notes.NoteOpened += delegate { UpdateTitle(); if (inNotes && (content.Controls.Count == 0 || content.Controls[0] != notes.View)) { settingsBtn.BackColor = Theme.Sidebar; ShowPage(notes.View); } };
+                    sidebar.Controls.Add(notes.Sidebar);
+                    sidebar.Controls.SetChildIndex(notes.Sidebar, 0);   // docked last, so it fills what's left
+                    Theme.Apply(notes.View); notes.ApplyTheme();
+                }
+                toolBeforeNotes = currentTool;
+                foreach (var c in toolSide) c.Visible = false;
+                notes.Sidebar.Visible = true;
+                inNotes = true;
+                currentTool = null;
+                reverting = true; try { nav.ClearSelected(); } finally { reverting = false; }
+                settingsBtn.BackColor = Theme.Sidebar;
+                ShowPage(notes.View);
+            }
+            else
+            {
+                notes.Flush();
+                notes.Sidebar.Visible = false;
+                foreach (var c in toolSide) c.Visible = true;
+                inNotes = false;
+                var t = toolBeforeNotes != null && Settings.IsEnabled(toolBeforeNotes) ? toolBeforeNotes : home;
+                SelectInNav(t);
+            }
+            sidebar.ResumeLayout(true);
+            wsSwitch.NotesSelected = inNotes;
+            UpdateTitle();
+            Settings.LastWorkspace = inNotes ? "notes" : "tools"; Settings.SaveQuietly();
+        }
+
+        /// <summary>Notes turned off in Settings: back to Tools, and the workspace is saved and freed.</summary>
+        private void ApplyWorkspaceSettings()
+        {
+            bool on = Settings.IsEnabled(Settings.NotesName);
+            wsSwitch.Visible = on;
+            if (on || notes == null) return;
+            if (inNotes) SwitchWorkspace(false);
+            sidebar.Controls.Remove(notes.Sidebar);
+            notes.Dispose(); notes = null;
+            BeginInvoke((Action)Memory.CompactInBackground);
+        }
+
+        private bool? appliedDark;   // the theme the window was last coloured for
+        private void OnSettingsChanged(object s, EventArgs e)
+        {
+            // Recolouring every page is expensive; only do it when the theme itself changed (tool toggles, favourites etc. also raise Changed).
+            if (appliedDark != Theme.IsDark) ApplyTheme();
+            ApplyToolSettings(); ApplyWorkspaceSettings();
+        }
 
         /// <summary>Turned-off tools leave the sidebar and Home, and a page already built for one is disposed, so it
         /// holds no memory, thumbnails or workers. Turning one back on builds it fresh the next time it's opened.</summary>
@@ -109,7 +264,7 @@ namespace Konbini
             {
                 var view = views[t];
                 if (view.Parent != null) continue; // on screen (can't happen from Settings, but never pull a page from under the user)
-                if (Descendants(view).OfType<BatchImagePanel>().Any(p => p.Busy)) continue;
+                if (Descendants(view).OfType<BatchImagePanel>().Any(p => p.Busy) || Descendants(view).OfType<IBusy>().Any(b => b.Busy)) continue;
                 views.Remove(t);
                 view.Dispose();
                 freed = true;
@@ -120,6 +275,7 @@ namespace Konbini
 
         private void ApplyTheme()
         {
+            appliedDark = Theme.IsDark;
             SuspendLayout();
             BackColor = Theme.Bg;
             sidebar.BackColor = nav.BackColor = searchBox.BackColor = Theme.Sidebar;
@@ -130,6 +286,8 @@ namespace Konbini
             settingsBtn.FlatAppearance.MouseOverBackColor = Theme.SidebarSel;
             settingsRule.BackColor = Theme.SidebarSel;
             nav.Invalidate(); searchBox.Invalidate();
+            wsSwitch.Invalidate();
+            if (notes != null) { notes.ApplyTheme(); if (notes.View.Parent == null) Theme.Apply(notes.View); }
             Theme.Apply(content);
             // Cached pages that aren't on screen right now need recolouring too.
             foreach (var v in views.Values) if (v.Parent == null) Theme.Apply(v);
@@ -147,8 +305,12 @@ namespace Konbini
             nav.BeginUpdate();
             nav.Items.Clear();
             if (q == "" || "home".IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) nav.Items.Add(home);
-            foreach (var g in tools.Where(t => Settings.IsEnabled(t)).Where(t => q == "" || (t.Name + " " + t.Category + " " + t.Description)
-                         .IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).GroupBy(t => t.Category).OrderBy(g => g.Key))
+            Func<ITool, bool> match = t => Settings.IsEnabled(t) && (q == "" || (t.Name + " " + t.Category + " " + t.Description)
+                         .IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0);
+            // Favourites first, in the user's order; they're moved out of their category so each tool is listed once.
+            var favs = Settings.FavoriteTools.Select(n => tools.FirstOrDefault(t => t.Name == n)).Where(t => t != null && match(t)).ToList();
+            if (favs.Count > 0) { nav.Items.Add(FavHeader); foreach (var t in favs) nav.Items.Add(t); }
+            foreach (var g in tools.Where(t => match(t) && !favs.Contains(t)).GroupBy(t => t.Category).OrderBy(g => g.Key))
             {
                 nav.Items.Add(g.Key.ToUpperInvariant());
                 foreach (var t in g.OrderBy(t => t.Name)) nav.Items.Add(t);
@@ -157,13 +319,154 @@ namespace Konbini
             if (sel != null && nav.Items.Contains(sel)) nav.SelectedItem = sel;
         }
 
+        private static readonly int HeaderRow = 34 + Theme.Px(14); // divider gap + heading
+
+        private const string FavHeader = "★  FAVOURITES";
+
+        // One soft colour per category, used sparingly: the group's dot and header tint, and the selected tool's bar.
+        // The sidebar is dark in both themes, so these are picked for a dark background.
+        private static readonly Color FavColour = Color.FromArgb(251, 191, 36);
+        private static Color CategoryColour(string category)
+        {
+            switch ((category ?? "").ToUpperInvariant())
+            {
+                case "AUDIO": return Color.FromArgb(245, 165, 36);   // amber
+                case "FILES": return Color.FromArgb(148, 163, 184);  // slate
+                case "IMAGES": return Color.FromArgb(52, 211, 153);  // green
+                case "OTHER": return Color.FromArgb(56, 189, 248);   // sky
+                case "PDF": return Color.FromArgb(248, 113, 113);    // red
+                case "VIDEO": return Color.FromArgb(167, 139, 250);  // violet
+                default: return Theme.Accent;
+            }
+        }
+
+        private static Color Blend(Color a, Color b, double t)
+        {
+            return Color.FromArgb((int)(a.R * t + b.R * (1 - t)), (int)(a.G * t + b.G * (1 - t)), (int)(a.B * t + b.B * (1 - t)));
+        }
+
+        private static bool IsFavorite(ITool t) { return t != null && Settings.FavoriteTools.Contains(t.Name); }
+
+        private void SetFavorite(ITool t, bool on)
+        {
+            if (t == null || t is HomeTool || IsFavorite(t) == on) return;
+            if (on) Settings.FavoriteTools.Add(t.Name); else Settings.FavoriteTools.Remove(t.Name);
+            Settings.Save(); // Changed -> Populate
+        }
+
+        /// <summary>Moves a favourite to another place among the favourites (index in the saved list).</summary>
+        private void MoveFavorite(ITool t, int to)
+        {
+            int from = Settings.FavoriteTools.IndexOf(t.Name);
+            if (from < 0) return;
+            to = Math.Max(0, Math.Min(Settings.FavoriteTools.Count - 1, to));
+            if (to == from) return;
+            Settings.FavoriteTools.RemoveAt(from);
+            Settings.FavoriteTools.Insert(to, t.Name);
+            Settings.Save();
+        }
+
+        // Right-click: favourite on/off and moving; Alt+Up/Down moves the selected favourite; drag reorders favourites.
+        private void HookFavorites()
+        {
+            var menu = Theme.Menu(true);
+            ITool target = null;
+            var add = new ToolStripMenuItem("Add to favourites");
+            var remove = new ToolStripMenuItem("Remove from favourites");
+            var up = new ToolStripMenuItem("Move up") { ShortcutKeyDisplayString = "Alt+Up" };
+            var down = new ToolStripMenuItem("Move down") { ShortcutKeyDisplayString = "Alt+Down" };
+            var sep = new ToolStripSeparator();
+            menu.Items.AddRange(new ToolStripItem[] { add, remove, sep, up, down });
+            add.Click += delegate { SetFavorite(target, true); };
+            remove.Click += delegate { SetFavorite(target, false); };
+            up.Click += delegate { MoveFavorite(target, Settings.FavoriteTools.IndexOf(target.Name) - 1); };
+            down.Click += delegate { MoveFavorite(target, Settings.FavoriteTools.IndexOf(target.Name) + 1); };
+            nav.MouseUp += (s, e) =>
+            {
+                if (e.Button != MouseButtons.Right) return;
+                int i = nav.IndexFromPoint(e.Location);
+                target = i >= 0 && i < nav.Items.Count ? nav.Items[i] as ITool : null;
+                if (target == null || target is HomeTool) return;
+                bool fav = IsFavorite(target);
+                int at = Settings.FavoriteTools.IndexOf(target.Name);
+                add.Visible = !fav; remove.Visible = sep.Visible = up.Visible = down.Visible = fav;
+                up.Enabled = at > 0; down.Enabled = fav && at < Settings.FavoriteTools.Count - 1;
+                menu.Show(nav, e.Location);
+            };
+            nav.KeyDown += (s, e) =>
+            {
+                var t = nav.SelectedItem as ITool;
+                if (!e.Alt || !IsFavorite(t) || (e.KeyCode != Keys.Up && e.KeyCode != Keys.Down)) return;
+                e.Handled = e.SuppressKeyPress = true;
+                MoveFavorite(t, Settings.FavoriteTools.IndexOf(t.Name) + (e.KeyCode == Keys.Up ? -1 : 1));
+            };
+
+            // Drag a favourite up or down to reorder. DoDragDrop captures the mouse, so the list doesn't switch pages mid-drag.
+            nav.AllowDrop = true;
+            Point downAt = Point.Empty; ITool dragging = null;
+            nav.MouseDown += (s, e) =>
+            {
+                int i = e.Button == MouseButtons.Left ? nav.IndexFromPoint(e.Location) : -1;
+                dragging = i >= 0 && IsFavorite(nav.Items[i] as ITool) ? (ITool)nav.Items[i] : null;
+                downAt = e.Location;
+            };
+            nav.MouseMove += (s, e) =>
+            {
+                if (dragging == null || e.Button != MouseButtons.Left) return;
+                if (Math.Abs(e.Y - downAt.Y) < SystemInformation.DragSize.Height) return;
+                var t = dragging; dragging = null;
+                nav.DoDragDrop(t, DragDropEffects.Move);
+                dropLine = -1; nav.Invalidate();
+            };
+            nav.DragOver += (s, e) =>
+            {
+                var t = e.Data.GetData(typeof(ITool).FullName) as ITool ?? DraggedTool(e.Data);
+                int slot = t == null ? -1 : FavSlot(nav.PointToClient(new Point(e.X, e.Y)));
+                e.Effect = slot >= 0 ? DragDropEffects.Move : DragDropEffects.None;
+                if (slot != dropLine) { dropLine = slot; nav.Invalidate(); }
+            };
+            nav.DragLeave += delegate { dropLine = -1; nav.Invalidate(); };
+            nav.DragDrop += (s, e) =>
+            {
+                var t = DraggedTool(e.Data);
+                int slot = FavSlot(nav.PointToClient(new Point(e.X, e.Y)));
+                dropLine = -1; nav.Invalidate();
+                if (t == null || slot < 0) return;
+                int from = Settings.FavoriteTools.IndexOf(t.Name);
+                MoveFavorite(t, slot > from ? slot - 1 : slot);
+            };
+        }
+
+        private int dropLine = -1; // insertion slot among the shown favourites while dragging, or -1
+
+        private static ITool DraggedTool(IDataObject d)
+        {
+            foreach (var f in d.GetFormats()) { var t = d.GetData(f) as ITool; if (t != null) return t; }
+            return null;
+        }
+
+        /// <summary>The insertion slot (0..count, in saved-list positions) for a point over the favourites group, or -1.</summary>
+        private int FavSlot(Point p)
+        {
+            int head = nav.Items.IndexOf(FavHeader);
+            if (head < 0) return -1;
+            int last = head;
+            while (last + 1 < nav.Items.Count && IsFavorite(nav.Items[last + 1] as ITool)) last++;
+            if (last == head) return -1;
+            int top = nav.GetItemRectangle(head + 1).Top, bottom = nav.GetItemRectangle(last).Bottom;
+            if (p.Y < top - nav.ItemHeight / 2 || p.Y > bottom + nav.ItemHeight / 2) return -1;
+            int row = Math.Max(head + 1, Math.Min(last + 1, head + 1 + (int)Math.Round((p.Y - top) / (double)nav.ItemHeight)));
+            // Map the visible row to the saved list (search can hide some favourites)
+            return row > last ? Settings.FavoriteTools.IndexOf(((ITool)nav.Items[last]).Name) + 1 : Settings.FavoriteTools.IndexOf(((ITool)nav.Items[row]).Name);
+        }
+
         private int FirstToolIndex()
         {
             for (int i = 0; i < nav.Items.Count; i++) if (nav.Items[i] is ITool) return i;
             return -1;
         }
 
-        private static readonly Font HeaderFont = new Font("Segoe UI Semibold", 8f);
+        private static readonly Font HeaderFont = new Font("Segoe UI Semibold", Theme.Pt(8f));
 
         private void DrawNavItem(object s, DrawItemEventArgs e)
         {
@@ -180,16 +483,36 @@ namespace Konbini
             }
             if (tool == null)
             {
-                TextRenderer.DrawText(e.Graphics, (string)item, HeaderFont,
-                    new Rectangle(e.Bounds.X + 4, e.Bounds.Y + 10, e.Bounds.Width, e.Bounds.Height - 10),
-                    Theme.SidebarMuted, TextFormatFlags.Left);
+                string head = (string)item;
+                bool fav = head == FavHeader;
+                Color cat = fav ? FavColour : CategoryColour(head);
+                // A faint divider above every group but the first keeps the groups apart without boxes
+                if (e.Index > 0 && !(nav.Items[e.Index - 1] is HomeTool))
+                    using (var line = new Pen(Theme.SidebarSel)) e.Graphics.DrawLine(line, e.Bounds.X + 4, e.Bounds.Y + 10, e.Bounds.Right - 8, e.Bounds.Y + 10);
+                int textY = e.Bounds.Bottom - 6 - HeaderFont.Height;
+                var text = new Rectangle(e.Bounds.X + 4, textY, e.Bounds.Width, HeaderFont.Height + 4);
+                if (!fav)
+                {
+                    e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    using (var dot = new SolidBrush(cat)) e.Graphics.FillEllipse(dot, e.Bounds.X + 5, textY + (HeaderFont.Height - 6) / 2, 6, 6);
+                    text.X += 12;
+                }
+                TextRenderer.DrawText(e.Graphics, head, HeaderFont, text, Blend(cat, Theme.SidebarMuted, fav ? 0.75 : 0.5), TextFormatFlags.Left);
             }
             else
             {
-                if (selected) using (var a = new SolidBrush(Theme.Accent)) e.Graphics.FillRectangle(a, e.Bounds.X, e.Bounds.Y + 6, 3, e.Bounds.Height - 12);
+                Color cat = tool == home ? Theme.Accent : CategoryColour(tool.Category);
+                if (selected) using (var a = new SolidBrush(cat)) e.Graphics.FillRectangle(a, e.Bounds.X, e.Bounds.Y + 6, 3, e.Bounds.Height - 12);
                 TextRenderer.DrawText(e.Graphics, tool == home ? "⌂  Home" : tool.Name, tool == home ? Theme.Bold : Theme.Body,
                     new Rectangle(e.Bounds.X + 14, e.Bounds.Y, e.Bounds.Width - 14, e.Bounds.Height),
                     selected ? Color.White : Theme.SidebarText, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+            }
+            if (dropLine >= 0 && tool != null && IsFavorite(tool))
+            {
+                int at = Settings.FavoriteTools.IndexOf(tool.Name);
+                bool lastShown = e.Index + 1 >= nav.Items.Count || !IsFavorite(nav.Items[e.Index + 1] as ITool);
+                int y = at == dropLine ? e.Bounds.Top : lastShown && dropLine > at ? e.Bounds.Bottom - 2 : -1;
+                if (y >= 0) using (var a = new SolidBrush(Theme.Accent)) e.Graphics.FillRectangle(a, e.Bounds.X + 8, y, e.Bounds.Width - 16, 2);
             }
         }
 
@@ -274,8 +597,8 @@ namespace Konbini
         {
             if (content.Controls.Count == 0) return false;
             var page = Descendants(content.Controls[0]).ToList();
-            if (!page.OfType<BatchImagePanel>().Any(p => p.Busy) && !page.OfType<HomeView>().Any(h => h.Busy)) return false;
-            MessageBox.Show(this, "A task is running. Wait for it to finish before switching tools.", "Konbini",
+            if (!page.OfType<BatchImagePanel>().Any(p => p.Busy) && !page.OfType<HomeView>().Any(h => h.Busy) && !page.OfType<IBusy>().Any(b => b.Busy)) return false;
+            Theme.Message(this, "A task is running. Wait for it to finish before switching tools.", "Konbini",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return true;
         }
@@ -309,6 +632,7 @@ namespace Konbini
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             Settings.Changed -= OnSettingsChanged;
+            if (notes != null) notes.Flush();
             // Remember where the window was, for the "Remember last size" option.
             Settings.LastBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             Settings.LastMaximized = WindowState == FormWindowState.Maximized;
@@ -323,7 +647,7 @@ namespace Konbini
             if (busy.Count > 0 && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
-                if (MessageBox.Show(this, "Files are still being processed. Stop after the files in progress and quit?", "Konbini",
+                if (Theme.Message(this, "Files are still being processed. Stop after the files in progress and quit?", "Konbini",
                         MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 {
                     foreach (var p in busy) p.RequestCancel();
@@ -339,7 +663,26 @@ namespace Konbini
             foreach (Control x in c.Controls) { yield return x; foreach (var y in Descendants(x)) yield return y; }
         }
 
+        // Whole-form freeze (nestable): sidebar and content change together and are painted once at the end.
+        private int freezeDepth;
+        private void FreezeForm()
+        {
+            if (freezeDepth++ == 0 && IsHandleCreated) SendMessage(Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
+        }
+        private void ThawForm()
+        {
+            if (--freezeDepth != 0 || !IsHandleCreated) return;
+            SendMessage(Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
+            RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        }
+
         private void ShowSettings()
+        {
+            FreezeForm();
+            try { ShowSettingsCore(); } finally { ThawForm(); }
+        }
+
+        private void ShowSettingsCore()
         {
             if (settingsView == null) { settingsView = Page("Settings", "Saved automatically.", new SettingsView()); Theme.Apply(settingsView); }
             currentTool = null;
@@ -358,25 +701,31 @@ namespace Konbini
                     if (!p.Busy && p.Files.Length > 0) { p.ClearFiles(); cleared = true; }
             // Freeze painting of the content area while pages swap and lay out, then paint the finished page once.
             // Without this, every child control repaints step by step and the switch visibly flickers.
-            bool frozen = content.IsHandleCreated;
-            if (frozen) SendMessage(content.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
+            FreezeForm();
             try
             {
                 content.SuspendLayout();
                 content.Controls.Clear();
                 content.Controls.Add(view);
                 content.ResumeLayout(true);
+                PerformLayout();
             }
-            finally
-            {
-                if (frozen)
-                {
-                    SendMessage(content.Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
-                    RedrawWindow(content.Handle, IntPtr.Zero, IntPtr.Zero, RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
-                }
-            }
+            finally { ThawForm(); }
             // Free the cleared thumbnails after the new page has painted, so it doesn't delay the switch.
             if (cleared) BeginInvoke((Action)Memory.CompactInBackground);
+        }
+
+        // Another launch of Konbini asked this window to come forward (see Program.Main).
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == Program.ShowMessage && m.Msg != 0)
+            {
+                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                Show(); Activate();
+                bool top = TopMost; TopMost = true; TopMost = top;   // Windows won't always let a background app take focus
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         private const int WM_SETREDRAW = 0x000B;
@@ -400,12 +749,16 @@ namespace Konbini
         {
             Font = Theme.Body;
             var stack = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
+            // Vertical scrolling only (no sideways bar when the vertical one takes some width)
+            stack.AutoScroll = false; stack.HorizontalScroll.Maximum = 0; stack.HorizontalScroll.Visible = false; stack.HorizontalScroll.Enabled = false; stack.AutoScroll = true;
             Controls.Add(stack);
 
-            stack.Controls.Add(Group("Appearance", "Theme",
+            var appearance = Group("Appearance", "Theme",
                 new[] { Settings.ThemeSystem, Settings.ThemeLight, Settings.ThemeDark },
                 new[] { "Match Windows", "Light", "Dark" },
-                Settings.ThemeMode, v => Settings.ThemeMode = v));
+                Settings.ThemeMode, v => Settings.ThemeMode = v);
+            AddTextSize(appearance);
+            stack.Controls.Add(appearance);
 
             stack.Controls.Add(Group("Batches", "Default view for image lists",
                 new[] { Settings.ViewList, Settings.ViewThumbnails },
@@ -417,12 +770,99 @@ namespace Konbini
                 new[] { "Large", "Medium", "Maximized", "Remember last size" },
                 Settings.WindowSize, v => Settings.WindowSize = v));
 
+            stack.Controls.Add(WorkspacesCard());
             stack.Controls.Add(ToolsCard());
             stack.Controls.Add(Components());
 
-            var path = Theme.MutedLabel("Konbini " + AppInfo.Version + (AppInfo.Portable ? " (portable — data is kept next to Konbini.exe)" : "") + "\nSettings file: " + Settings.FilePath);
-            path.Margin = new Padding(3, 12, 3, 3);
-            stack.Controls.Add(path);
+            var path = Theme.MutedLabel("Konbini " + AppInfo.Version + (AppInfo.Portable ? " (portable — data is kept next to Konbini.exe)" : ""));
+            path.Margin = new Padding(0, 6, 14, 0);
+            var about = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(3, 12, 3, 3) };
+            var openSettings = Theme.SecondaryButton("Open settings folder"); openSettings.Name = "openSettingsFolder";
+            openSettings.Click += delegate { OpenFolder(System.IO.Path.GetDirectoryName(Settings.FilePath)); };
+            about.Controls.Add(path); about.Controls.Add(openSettings);
+            stack.Controls.Add(about);
+        }
+
+        // Opens a folder in Explorer (created first if it's missing). Folder paths are never shown as text.
+        /// <summary>Runs slow component work (hashing big files) on a worker thread, with the button and cursor busy, then refreshes on the UI thread.</summary>
+        private void RunDepWork(Control btn, Action work, Action done)
+        {
+            btn.Enabled = false; Cursor = Cursors.WaitCursor;
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                Exception err = null;
+                try { work(); } catch (Exception ex) { err = ex; }
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        btn.Enabled = true; Cursor = Cursors.Default;
+                        if (err != null) Theme.Message(this, err.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        done();
+                    }));
+                }
+                catch (InvalidOperationException) { }
+            });
+        }
+
+        internal static void OpenFolder(string dir)
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(dir);
+                Shell.OpenFolder(dir);
+            }
+            catch (Exception ex) { Theme.Message("Couldn't open the folder: " + ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        }
+
+        // Text size: fonts are built at start-up from the saved value, so a change shows after a restart.
+        private void AddTextSize(Card appearance)
+        {
+            var flow = appearance.Controls.OfType<FlowLayoutPanel>().First();
+            flow.Controls.Add(new Label { Text = "Text size", AutoSize = true, Font = Theme.Bold, Margin = new Padding(0, 10, 0, 4) });
+            var row = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = true };
+            var combo = new FlatCombo { Width = 160, Name = "textScale", Margin = new Padding(0, 0, 12, 0) };
+            foreach (int s in Settings.TextScales) combo.Items.Add(s + "%" + (s == 100 ? " (default)" : ""));
+            combo.SelectedIndex = Math.Max(0, Array.IndexOf(Settings.TextScales, Settings.TextScaleNext));
+            var restart = Theme.PrimaryButton("Restart now"); restart.Name = "restartNow"; restart.Margin = new Padding(0, 0, 12, 0);
+            var hint = Theme.MutedLabel("Restart Konbini to apply"); hint.Margin = new Padding(0, 6, 0, 0); hint.Name = "restartHint";
+            Action pending = delegate { bool p = Settings.TextScaleNext != Settings.TextScale; restart.Visible = hint.Visible = p; };
+            combo.SelectedIndexChanged += delegate
+            {
+                if (combo.SelectedIndex < 0) return;
+                Settings.TextScaleNext = Settings.TextScales[combo.SelectedIndex];
+                Settings.SaveQuietly();
+                pending();
+            };
+            restart.Click += delegate
+            {
+                var form = FindForm();
+                Settings.SaveQuietly();
+                if (form == null) return;
+                form.Close();                     // flushes Notes; stays open if a tool is busy
+                if (!form.IsDisposed) return;
+                // The new copy waits for this one's single-instance lock before it starts.
+                try { System.Diagnostics.Process.Start(Application.ExecutablePath, "--restarted"); } catch { }
+            };
+            row.Controls.Add(combo); row.Controls.Add(restart); row.Controls.Add(hint);
+            flow.Controls.Add(row);
+            pending();
+        }
+
+        // Workspaces beside Tools. Each one is off until turned on here; off means it isn't built and uses nothing.
+        private static Card WorkspacesCard()
+        {
+            var box = new Card { Title = "Workspaces", AutoSize = true, Margin = new Padding(0, 0, 0, 14), MinimumSize = new Size(460, 0) };
+            var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+            var note = Theme.MutedLabel("A workspace is a separate area with its own sidebar, switched at the top of the sidebar. Turned off, it's hidden and uses no memory.");
+            note.MaximumSize = new Size(560, 0); note.Margin = new Padding(0, 2, 0, 6);
+            flow.Controls.Add(note);
+            var cb = new CheckBox { Text = "Notes: Markdown notes in a folder you choose, with colours, highlights and links", AutoSize = true,
+                Checked = Settings.IsEnabled(Settings.NotesName), Margin = new Padding(0, 1, 0, 1), Name = "workspace:notes" };
+            cb.CheckedChanged += delegate { Settings.SetEnabled(Settings.NotesName, cb.Checked); Settings.Save(); };
+            flow.Controls.Add(cb);
+            box.Controls.Add(flow);
+            return box;
         }
 
         // One checkbox per tool, grouped like the sidebar. Saved at once.
@@ -430,7 +870,7 @@ namespace Konbini
         {
             var box = new Card { Title = "Tools", AutoSize = true, Margin = new Padding(0, 0, 0, 14), MinimumSize = new Size(460, 0) };
             var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-            var note = Theme.MutedLabel("Turned-off tools are hidden from the sidebar and Home, and use no memory or CPU: their page isn't built, or is freed.");
+            var note = Theme.MutedLabel("Turned-off tools are hidden from the sidebar and Home, and use no memory or CPU: their page isn't built, or is freed. Right-click a tool in the sidebar to add it to Favourites at the top; drag favourites (or use Alt+Up/Down) to arrange them.");
             note.MaximumSize = new Size(560, 0); note.Margin = new Padding(0, 2, 0, 6);
             flow.Controls.Add(note);
             var grid = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Margin = Padding.Empty };
@@ -439,18 +879,42 @@ namespace Konbini
             foreach (var g in ToolRegistry.All().GroupBy(t => t.Category).OrderBy(g => g.Key))
             {
                 var group = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 4, 28, 8) };
-                group.Controls.Add(new Label { Text = g.Key, AutoSize = true, Font = Theme.Bold, Margin = new Padding(0, 0, 0, 2) });
+                var head = new CheckBox { Text = g.Key, AutoSize = true, Font = Theme.Bold, Margin = new Padding(0, 0, 0, 2), Name = "group:" + g.Key };
+                group.Controls.Add(head);
+                var members = new List<CheckBox>();
+                bool syncing = false;
+                Action syncHead = delegate
+                {
+                    int on = members.Count(m => m.Checked);
+                    syncing = true;
+                    head.CheckState = on == 0 ? CheckState.Unchecked : on == members.Count ? CheckState.Checked : CheckState.Indeterminate;
+                    syncing = false;
+                };
                 foreach (var t in g.OrderBy(t => t.Name))
                 {
                     string name = t.Name;
-                    var cb = new CheckBox { Text = name, AutoSize = true, Checked = !Settings.DisabledTools.Contains(name), Margin = new Padding(0, 1, 0, 1), Name = "tool:" + name };
+                    var cb = new CheckBox { Text = name, AutoSize = true, Checked = Settings.IsEnabled(name), Margin = new Padding(0, 1, 0, 1), Name = "tool:" + name };
                     cb.CheckedChanged += delegate
                     {
-                        if (cb.Checked) Settings.DisabledTools.Remove(name); else Settings.DisabledTools.Add(name);
+                        if (syncing) return;
+                        Settings.SetEnabled(name, cb.Checked);
                         Settings.Save();
+                        syncHead();
                     };
+                    members.Add(cb);
                     group.Controls.Add(cb);
                 }
+                syncHead();
+                // Clicking the heading turns the whole group on (or off, when everything is already on), then saves once.
+                head.Click += delegate
+                {
+                    bool turnOn = members.Any(m => !m.Checked);
+                    syncing = true;
+                    foreach (var m in members) { m.Checked = turnOn; Settings.SetEnabled(m.Name.Substring(5), turnOn); }
+                    syncing = false;
+                    Settings.Save();
+                    syncHead();
+                };
                 grid.Controls.Add(group, col, row);
                 if (++col == 2) { col = 0; row++; }
             }
@@ -493,10 +957,10 @@ namespace Konbini
                 {
                     if (Konbini.Deps.DepManager.IsInstalled(d))
                     {
-                        if (MessageBox.Show(this, "Remove " + d.DisplayName + "? Konbini will ask to download it again when it's needed.", "Konbini",
+                        if (Theme.Message(this, "Remove " + d.DisplayName + "? Konbini will ask to download it again when it's needed.", "Konbini",
                             MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-                        try { Konbini.Deps.DepManager.Uninstall(d); }
-                        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                        RunDepWork(main, () => Konbini.Deps.DepManager.Uninstall(d), refresh);
+                        return;
                     }
                     else Konbini.Deps.DepPrompt.Ensure(FindForm(), d);
                     refresh();
@@ -506,16 +970,17 @@ namespace Konbini
                     using (var dlg = new OpenFileDialog { Title = "Choose " + d.DisplayName + " (" + System.IO.Path.GetFileName(new Uri(d.Url).LocalPath) + " or " + d.FileName + ")" })
                     {
                         if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                        try { Cursor = Cursors.WaitCursor; Konbini.Deps.DepManager.InstallFromFile(d, dlg.FileName); }
-                        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
-                        finally { Cursor = Cursors.Default; }
+                        var chosen = dlg.FileName;
+                        RunDepWork(fromFile, () => Konbini.Deps.DepManager.InstallFromFile(d, chosen), refresh);
                     }
-                    refresh();
                 };
             }
-            var note = Theme.MutedLabel("Large components download securely from their official releases the first time a tool needs them, and are checked against a fixed fingerprint before use. Stored in " + Konbini.Deps.DepManager.Root);
+            var note = Theme.MutedLabel("Large components download securely from their official releases the first time a tool needs them, and are checked against a fixed fingerprint before use.");
             note.MaximumSize = new Size(560, 0); note.Margin = new Padding(0, 10, 0, 2);
-            grid.Controls.Add(note, 0, r); grid.SetColumnSpan(note, 3);
+            grid.Controls.Add(note, 0, r); grid.SetColumnSpan(note, 3); r++;
+            var openComp = Theme.SecondaryButton("Open components folder"); openComp.Name = "openComponentsFolder"; openComp.Margin = new Padding(0, 4, 0, 2);
+            openComp.Click += delegate { OpenFolder(Konbini.Deps.DepManager.Root); };
+            grid.Controls.Add(openComp, 0, r); grid.SetColumnSpan(openComp, 3);
             box.Controls.Add(grid);
             // Status is checked (hashing large files) off the UI thread whenever the page is shown or a component changes.
             Action refreshAll = () => System.Threading.ThreadPool.QueueUserWorkItem(_ =>

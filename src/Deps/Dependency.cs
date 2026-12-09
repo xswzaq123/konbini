@@ -107,6 +107,18 @@ namespace Konbini.Deps
             SourceName = "GitHub · GyanD/codexffmpeg (gyan.dev build)", Licence = "GPL-3.0",
         };
 
-        public static readonly Dependency[] All = { Upscaler, BgLite, BgFast, BgFull, BgHq, BgMax, Ffmpeg };
+        // yt-dlp: a single exe from its official GitHub release. YouTube changes often, so this pin needs bumping now and then
+        // (download the new yt-dlp.exe, check it against the release's SHA2-256SUMS, update URL, hash and size together).
+        public static readonly Dependency YtDlp = new Dependency
+        {
+            Id = "yt-dlp", DisplayName = "YouTube downloader (yt-dlp 2026.12.06)", Purpose = "downloading YouTube videos",
+            Source = DepSource.Download, FileName = "yt-dlp.exe", Executable = true,
+            Sha256 = "ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5", Size = 23634477,
+            Url = "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.exe",
+            DownloadSha256 = "ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5", DownloadSize = 23634477,
+            SourceName = "GitHub · yt-dlp/yt-dlp", Licence = "Unlicense (public domain)",
+        };
+
+        public static readonly Dependency[] All = { Upscaler, BgLite, BgFast, BgFull, BgHq, BgMax, Ffmpeg, YtDlp };
     }
 }

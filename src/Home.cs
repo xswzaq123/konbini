@@ -186,7 +186,8 @@ namespace Konbini
     // A scrolling panel holding a full-width, auto-height layout: it can scroll down on small windows but never sideways.
     public class HomeView : Panel
     {
-        private const int CardMin = 230, Gap = 12, ZoneTall = 200, ZoneShort = 64, ListHeight = 240;
+        private static readonly int CardMin = Theme.Px(230), ZoneTall = Theme.Px(200), ZoneShort = Theme.Px(64), ListHeight = Theme.Px(240);
+        private const int Gap = 12;
         private readonly BatchImagePanel staging;
         private readonly System.Windows.Forms.Timer reanalyse;
 
@@ -217,7 +218,8 @@ namespace Konbini
 
         public HomeView()
         {
-            Dock = DockStyle.Fill; AutoScroll = true;
+            Dock = DockStyle.Fill;
+            var scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true };   // the slim themed scrollbar is attached to this (Theme.Apply)
             body = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, RowCount = 6, Margin = Padding.Empty };
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             body.RowStyles.Add(new RowStyle(SizeType.Absolute, ZoneTall));   // drop zone (shrinks once files are added)
@@ -225,19 +227,19 @@ namespace Konbini
             for (int i = 0; i < 4; i++) body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             // What was dropped, with the same toolbar as every tool: add, remove selected, clear, list/thumbnails.
-            staging = new BatchImagePanel("", new Panel()) { Accept = f => true, Suffix = "", WarnOnEmptySuffix = false, Margin = new Padding(0, 0, 0, 14), Visible = false };
+            staging = new BatchImagePanel("", new Panel()) { Accept = f => true, Suffix = "", WarnOnEmptySuffix = false, Margin = new Padding(0, 0, 0, Theme.Space(4)), Visible = false };
             staging.Noun = "file";
             staging.ShowListOnly();
             staging.ItemsChanged += delegate { StagingChanged(); };
             reanalyse = new System.Windows.Forms.Timer { Interval = 200 };
             reanalyse.Tick += delegate { reanalyse.Stop(); AnalyseStaged(); };
-            Disposed += delegate { reanalyse.Dispose(); };
+            Disposed += delegate { reanalyse.Dispose(); var c = cts; if (c != null) { try { c.Cancel(); } catch (ObjectDisposedException) { } } };
 
-            zone = new DropZone { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 14) };
+            zone = new DropZone { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, Theme.Space(4)) };
             zone.Browse += delegate { BrowseFiles(); };
             zone.Dropped += paths => Analyse(paths);
 
-            runCard = new Card { Title = "", Dock = DockStyle.Top, Visible = false, Margin = new Padding(0, 0, 0, 14) };
+            runCard = new Card { Title = "", Dock = DockStyle.Top, Visible = false, Margin = new Padding(0, 0, 0, Theme.Space(4)) };
             var runLayout = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Margin = Padding.Empty };
             runLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             runText = new Label { AutoSize = true, Font = Theme.Bold, Margin = new Padding(2, 2, 0, 8) };
@@ -247,7 +249,7 @@ namespace Konbini
             openFolderBtn = Theme.PrimaryButton("Open folder");
             openToolBtn = Theme.SecondaryButton("Open in tool");
             doneBtn = Theme.SecondaryButton("Do something else");
-            foreach (var b in new[] { stopBtn, openFolderBtn, openToolBtn, doneBtn }) { b.Margin = new Padding(0, 0, 8, 0); runButtons.Controls.Add(b); }
+            foreach (var b in new[] { stopBtn, openFolderBtn, openToolBtn, doneBtn }) { b.Margin = new Padding(0, 0, Theme.Space(2), 0); runButtons.Controls.Add(b); }
             stopBtn.Click += delegate { if (runPanel != null) { runPanel.StopRun(); runText.Text = "Stopping after the files in progress…"; stopBtn.Enabled = false; } };
             openFolderBtn.Click += delegate { OpenFolder(); };
             openToolBtn.Click += delegate { if (HomeTool.Open != null && runTool != null) HomeTool.Open(runTool, runFiles ?? new List<string>()); };
@@ -266,9 +268,8 @@ namespace Konbini
             body.Controls.Add(summary, 0, 3);
             body.Controls.Add(cards, 0, 4);
             body.Controls.Add(unsupported, 0, 5);
-            Controls.Add(body);
+            scroller.Controls.Add(body); Controls.Add(scroller);
             body.Resize += delegate { FitCards(); };
-            BackColorChanged += delegate { Theme.NativeTheme(this, Theme.IsDark ? "DarkMode_Explorer" : null); };
 
             // The whole page is a drop target, not just the zone.
             AllowDrop = Thread.CurrentThread.GetApartmentState() == ApartmentState.STA;
@@ -297,13 +298,14 @@ namespace Konbini
         // The list changed (drop, add, remove selected, clear): resize the page and refresh suggestions shortly after.
         private void StagingChanged()
         {
-            bool any = staging.Files.Length > 0;
+            bool any = staging.Count > 0;
             body.RowStyles[0].Height = any ? ZoneShort : ZoneTall;
             body.RowStyles[1].Height = any ? ListHeight : 0;
             staging.Visible = any;
             zone.Compact = any;
             // ItemsChanged also fires as thumbnails and sizes arrive; only a different set of files needs re-analysis
             // (each analysis opens every file).
+            if (analysedSet != null && analysedSet.Count != staging.Count) analysedSet = null;   // different size: no need to compare contents
             var now = new HashSet<string>(staging.Files, StringComparer.OrdinalIgnoreCase);
             if (analysedSet != null && analysedSet.SetEquals(now)) return;
             analysedSet = now;
@@ -369,6 +371,14 @@ namespace Konbini
             int w = Math.Max(160, avail / n - Gap);   // each card plus its right margin fits exactly
             cards.SuspendLayout();
             foreach (Control c in cards.Controls) { c.Width = w; c.Margin = new Padding(0, 0, Gap, Gap); }
+            // Tall enough for the whole description at this width (never clipped); cards in a row share the tallest height.
+            var all = cards.Controls.OfType<SuggestionCard>().ToList();
+            for (int i = 0; i < all.Count; i += n)
+            {
+                var row = all.Skip(i).Take(n).ToList();
+                int h = row.Max(c => c.NeededHeight(w));
+                foreach (var c in row) c.Height = h;
+            }
             cards.ResumeLayout(true);
         }
 
@@ -416,11 +426,12 @@ namespace Konbini
             SetCardsEnabled(false);
             FitRun();
 
-            Action<int, int> onProgress = (done, total) => { runBar.Maximum = Math.Max(1, total); runBar.Value = Math.Min(done, runBar.Maximum); runText.Text = verb + ": " + done + " of " + total + "…"; };
+            Action<double> onFraction = f => { runBar.Maximum = 1000; runBar.Value = (int)(f * 1000); };
+            Action<int, int> onProgress = (done, total) => { runText.Text = verb + ": " + done + " of " + total + "…"; };
             Action<int, int, bool> onDone = null;
             onDone = (ok, fail, stopped) =>
             {
-                panel.RunProgress -= onProgress; panel.RunCompleted -= onDone;
+                panel.RunProgress -= onProgress; panel.RunFraction -= onFraction; panel.RunCompleted -= onDone;
                 runOutputs = panel.LastOutputs ?? new List<string>();
                 panel.ClearFiles();   // the tool's batch is only borrowed; free it
                 runText.Text = (stopped ? "Stopped. " : "Done! ") + DropAnalysis.Plural(ok, "file") + " saved next to the originals"
@@ -430,14 +441,14 @@ namespace Konbini
                 SetCardsEnabled(true);
                 FitRun();
             };
-            panel.RunProgress += onProgress;
+            panel.RunProgress += onProgress; panel.RunFraction += onFraction;
             panel.RunCompleted += onDone;
             Theme.Apply(runCard);
 
             // StartRun runs the tool's own checks first (e.g. asking to download a model); it returns false if they stop it.
             if (!panel.StartRun())
             {
-                panel.RunProgress -= onProgress; panel.RunCompleted -= onDone;
+                panel.RunProgress -= onProgress; panel.RunFraction -= onFraction; panel.RunCompleted -= onDone;
                 panel.ClearFiles();
                 runPanel = null; runCard.Visible = false;
                 SetCardsEnabled(true);
@@ -457,7 +468,7 @@ namespace Konbini
         private void OpenFolder()
         {
             if (runOutputs == null || runOutputs.Count == 0) return;
-            try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + runOutputs[0] + "\""); } catch (Exception) { }
+            try { Shell.Reveal(runOutputs[0]); } catch (Exception) { }
         }
     }
 
@@ -489,17 +500,20 @@ namespace Konbini
         private void Place()
         {
             browse.Visible = !compact;   // once files are listed, the list's own toolbar has Add files / Add folder
-            browse.Location = new Point((Width - browse.Width) / 2, Height / 2 + 22);
+            browse.Location = new Point((Width - browse.Width) / 2, Height / 2 + Theme.Px(22));
         }
 
         protected override void OnLayout(LayoutEventArgs e) { base.OnLayout(e); Place(); }
+
+        private Font bigFont; private float bigFontPt;
+        protected override void Dispose(bool disposing) { if (disposing && bigFont != null) { bigFont.Dispose(); bigFont = null; } base.Dispose(disposing); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
             var r = new RectangleF(1, 1, Width - 3, Height - 3);
-            using (var path = Theme.RoundRect(r, 14))
+            using (var path = Theme.RoundRect(r, Theme.RadiusCard + Theme.Px(4)))
             {
                 using (var b = new SolidBrush(hot ? Color.FromArgb(40, Theme.Accent) : Theme.Card)) g.FillPath(b, path);
                 using (var p = new Pen(hot ? Theme.Accent : Theme.Border, hot ? 2.5f : 1.5f) { DashStyle = DashStyle.Dash }) g.DrawPath(p, path);
@@ -510,11 +524,12 @@ namespace Konbini
                     new Rectangle(0, 0, Width, Height), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
                 return;
             }
-            using (var big = new Font("Segoe UI Semibold", 15f))
-                TextRenderer.DrawText(g, hot ? "Drop to see what you can do" : "Drop files or folders here", big,
-                    new Rectangle(0, Height / 2 - 52, Width, 34), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            float bigPt = Theme.Pt(15f);
+            if (bigFont == null || bigFontPt != bigPt) { if (bigFont != null) bigFont.Dispose(); bigFont = new Font("Segoe UI Semibold", bigPt); bigFontPt = bigPt; }
+            TextRenderer.DrawText(g, hot ? "Drop to see what you can do" : "Drop files or folders here", bigFont,
+                new Rectangle(0, Height / 2 - Theme.Px(52), Width, Theme.Px(34)), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             TextRenderer.DrawText(g, "Images, videos, documents, audio, archives… Konbini suggests the right tool.", Theme.Body,
-                new Rectangle(0, Height / 2 - 16, Width, 24), Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                new Rectangle(0, Height / 2 - Theme.Px(52) + Theme.Px(34) + 2, Width, Theme.Px(24)), Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
     }
 
@@ -533,7 +548,7 @@ namespace Konbini
         public SuggestionCard()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Size = new Size(260, 100); Margin = new Padding(0, 0, 12, 12); Cursor = Cursors.Hand; TabStop = true;
+            Size = new Size(260, 100); Margin = new Padding(0, 0, Theme.Space(3), Theme.Space(3)); Cursor = Cursors.Hand; TabStop = true;
             MouseEnter += delegate { over = true; Invalidate(); };
             MouseLeave += delegate { over = false; Invalidate(); };
             KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { if (main != null) main.PerformClick(); else OnClick(EventArgs.Empty); } };
@@ -548,9 +563,8 @@ namespace Konbini
 
         public void SetActions(string mainText, Action mainAction, string linkText, Action linkAction)
         {
-            Height = 124; Cursor = Cursors.Default;
+            Height = NeededHeight(Width); Cursor = Cursors.Default;
             main = Best ? Theme.PrimaryButton(mainText) : Theme.SecondaryButton(mainText);
-            main.Padding = new Padding(10, 3, 10, 3);
             main.Click += delegate { mainAction(); };
             Controls.Add(main);
             if (linkText != null)
@@ -560,6 +574,28 @@ namespace Konbini
                 Controls.Add(link);
             }
             PlaceActions();
+        }
+
+        const int ReasonTop = 34;
+        private int reasonCacheW = -1, reasonCacheH; private string reasonCacheText; private Font reasonCacheFont;
+
+        private int ReasonHeight(int width)
+        {
+            if (string.IsNullOrEmpty(Reason)) return 0;
+            if (reasonCacheW == width && reasonCacheText == Reason && reasonCacheFont == Theme.Body) return reasonCacheH;   // measured once per width (painted often)
+            reasonCacheH = TextRenderer.MeasureText(Reason, Theme.Body, new Size(Math.Max(40, width - 28), int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height;
+            reasonCacheW = width; reasonCacheText = Reason; reasonCacheFont = Theme.Body;
+            return reasonCacheH;
+        }
+
+        /// <summary>The height that shows the heading, the whole description, the file count and the buttons at this width.</summary>
+        public int NeededHeight(int width)
+        {
+            int h = ReasonTop + ReasonHeight(width);
+            if (main == null) return Math.Max(100, h + 14);
+            if (!string.IsNullOrEmpty(Count)) h += 4 + 18;
+            return Math.Max(124, h + 10 + main.Height + 12);
         }
 
         private void PlaceActions()
@@ -575,7 +611,12 @@ namespace Konbini
             var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
             Color fill = over && main == null ? Theme.Hover : Theme.Card;
-            if (link != null) { link.BackColor = fill; link.LinkColor = Theme.Accent; link.ActiveLinkColor = Theme.AccentHover; }
+            if (link != null)
+            {   // assign only on change: setting a colour invalidates the link, which would repaint it on every card paint
+                if (link.BackColor != fill) link.BackColor = fill;
+                if (link.LinkColor != Theme.Accent) link.LinkColor = Theme.Accent;
+                if (link.ActiveLinkColor != Theme.AccentHover) link.ActiveLinkColor = Theme.AccentHover;
+            }
             var r = new RectangleF(1, 1, Width - 3, Height - 3);
             using (var path = Theme.RoundRect(r, 10))
             {
@@ -592,10 +633,10 @@ namespace Konbini
                 TextRenderer.DrawText(g, tag, Theme.Body, new Rectangle(Width - sz.Width - 20, 10, sz.Width + 2, 20), Color.White, TextFormatFlags.VerticalCenter);
             }
             TextRenderer.DrawText(g, Heading, Theme.Bold, new Rectangle(x, 10, Width - x - (Best ? 100 : 14), 22), Theme.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
-            int reasonH = main == null ? Height - 34 - 8 : (string.IsNullOrEmpty(Count) ? 36 : 18);
-            TextRenderer.DrawText(g, Reason ?? "", Theme.Body, new Rectangle(x, 34, Width - x - 14, reasonH), Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
+            int reasonH = ReasonHeight(Width);
+            TextRenderer.DrawText(g, Reason ?? "", Theme.Body, new Rectangle(x, ReasonTop, Width - x - 14, reasonH), Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
             if (main != null && !string.IsNullOrEmpty(Count))
-                TextRenderer.DrawText(g, Count, Theme.Body, new Rectangle(x, 54, Width - x - 14, 18), Theme.Text, TextFormatFlags.EndEllipsis);
+                TextRenderer.DrawText(g, Count, Theme.Body, new Rectangle(x, ReasonTop + reasonH + 4, Width - x - 14, 18), Theme.Text, TextFormatFlags.EndEllipsis);
         }
     }
 }

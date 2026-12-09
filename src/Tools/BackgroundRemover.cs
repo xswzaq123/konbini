@@ -100,12 +100,14 @@ namespace Konbini
             sync();
             swatch.Click += delegate
             {
-                using (var dlg = new ColorDialog { Color = bgColor, FullOpen = true })
-                    if (dlg.ShowDialog(swatch.FindForm()) == DialogResult.OK)
-                    {
-                        bgColor = dlg.Color; swatch.BackColor = bgColor;
-                        colorLbl.Text = "#" + bgColor.R.ToString("X2") + bgColor.G.ToString("X2") + bgColor.B.ToString("X2");
-                    }
+            {
+                var picked = Konbini.Colours.ColourDialog.Pick(swatch.FindForm(), bgColor);
+                if (picked.HasValue)
+                {
+                    bgColor = picked.Value; swatch.BackColor = bgColor;
+                    colorLbl.Text = "#" + bgColor.R.ToString("X2") + bgColor.G.ToString("X2") + bgColor.B.ToString("X2");
+                }
+            }
             };
             browse.Click += delegate
             {
@@ -131,15 +133,18 @@ namespace Konbini
             BgModel sModel = BgModels.Standard;
             BgMode sMode = BgMode.Transparent; BgPrecision sPrec = BgPrecision.Automatic; Color sColor = Color.White;
             int sBlur = 40; bool sRefine = true, sJpeg = false; string sBgPath = null;
+            Bitmap sBgImage = null; var bgGate = new object();   // the picture is decoded once per run and shared by the workers
+            panel.RunCompleted += (ok, fail, cancelled) => { var old = sBgImage; sBgImage = null; if (old != null) lock (bgGate) old.Dispose(); };
             panel.BeforeRun = delegate
             {
+                if (sBgImage != null) { sBgImage.Dispose(); sBgImage = null; }
                 sMode = (BgMode)bgMode.SelectedIndex; sPrec = (BgPrecision)precision.SelectedIndex; sColor = bgColor;
                 sBlur = (int)blur.Value; sRefine = refine.Checked; sJpeg = fmt.SelectedIndex == 1; sBgPath = bgPath;
                 sModel = (BgModel)model.SelectedItem;
                 string why = BgModels.CannotRunReason(sModel);
                 if (why != null)
                 {
-                    MessageBox.Show(panel, why, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Theme.Message(panel, why, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     throw new OperationCanceledException();
                 }
                 if (sModel != BgModels.Standard)
@@ -155,9 +160,18 @@ namespace Konbini
                 }
                 if (sMode == BgMode.Image && sBgPath == null)
                 {
-                    MessageBox.Show(panel, "Choose a background image first, or pick another background.", "Konbini",
+                    Theme.Message(panel, "Choose a background image first, or pick another background.", "Konbini",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                     throw new OperationCanceledException();
+                }
+                if (sMode == BgMode.Image)
+                {
+                    try { sBgImage = ImageUtil.Load(sBgPath); }
+                    catch (Exception ex)
+                    {
+                        Theme.Message(panel, "That background image couldn't be opened: " + ex.Message, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        throw new OperationCanceledException();
+                    }
                 }
             };
             panel.Process = (src, baseOut) =>
@@ -168,11 +182,10 @@ namespace Konbini
                     float[] alpha = BackgroundRemover.Alpha(img, sModel, sPrec, sRefine, () => panel.CancelRequested,
                         p => { if (p != last) { last = p; panel.ReportProgress(src, "Cutting out " + p + "%"); } });
                     if (panel.CancelRequested) throw new OperationCanceledException();
-                    Bitmap bg = null;
-                    try
                     {
-                        if (sMode == BgMode.Image) bg = ImageUtil.Load(sBgPath);
-                        using (var res = BackgroundRemover.Compose(img, alpha, sMode, sColor, sBlur, bg))
+                        Bitmap res;
+                        lock (bgGate) res = BackgroundRemover.Compose(img, alpha, sMode, sColor, sBlur, sBgImage);   // GDI+ bitmaps aren't safe to share across threads
+                        using (res)
                         {
                             bool png = sMode == BgMode.Transparent || sMode == BgMode.Mask || !sJpeg;
                             OutFormat f = png ? OutFormat.Png : OutFormat.Jpeg;
@@ -181,7 +194,6 @@ namespace Konbini
                             return "Done · " + BackgroundRemover.LastDevice + "  (" + ImageUtil.FormatBytes(new FileInfo(outPath).Length) + ")";
                         }
                     }
-                    finally { if (bg != null) bg.Dispose(); }
                 }
             };
             return panel;

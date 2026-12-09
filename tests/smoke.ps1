@@ -43,14 +43,17 @@ Check 'percent 25' (($rt::ComputeSize($sz, 2, 0, 0, 0.25, $true, $true)) -eq (Ne
 Check 'no upscale' (($rt::ComputeSize((New-Object Drawing.Size 300, 200), 0, 1920, 1080, 1, $true, $true)) -eq (New-Object Drawing.Size 300, 200))
 Check 'upscale allowed' (($rt::ComputeSize((New-Object Drawing.Size 300, 200), 2, 0, 0, 2, $true, $false)) -eq (New-Object Drawing.Size 600, 400))
 
+$asm.GetType('Konbini.Shell').GetField('OpenOverride').SetValue($null, [Action[string]]{ param($t) })   # tests never launch Explorer or a browser
 $form = $asm.CreateInstance('Konbini.MainForm')
 $form.Show(); Pump 300
 $nav = Find-Ctl $form { param($x) $x -is [Windows.Forms.ListBox] }
+$navH0 = $nav.Handle; $slim = $asm.GetType('Konbini.SlimScrolling'); $slim.GetMethod('Flush', [Type[]]@()).Invoke($null, @()); Pump 200
+Check 'nav keeps its window handle after Show + Flush (drag-drop stays registered)' ($nav.Handle -eq $navH0 -and $nav.AllowDrop -and $nav.Parent.GetType().Name -eq 'ScrollHost')
 
 function Get-Panel { Find-Ctl $form { param($x) $x.GetType().Name -eq 'BatchImagePanel' -and $x.Visible } }
 function Open-Tool($name) { for ($i = 0; $i -lt $nav.Items.Count; $i++) { if ("$($nav.Items[$i].Name)" -eq $name) { $nav.SelectedIndex = $i } }; Pump 200; Get-Panel }
 function Run-Panel($p) {
-    $btn = Find-Ctl $p { param($x) $x -is [Windows.Forms.Button] -and $x.Text -like '*images' -and $x.BackColor.B -gt 200 -and $x.ForeColor -eq [Drawing.Color]::White }
+    $btn = Find-Ctl $p { param($x) $x -is [Windows.Forms.Button] -and $x.Text -like '*images' -and $x.Tag -eq 'primary' }
     $btn.PerformClick()
     WaitFor { -not $p.Busy -and ($p.List.Items | Where-Object { $_.SubItems[3].Text -in '', 'Waiting…' }).Count -eq 0 } | Out-Null
 }
@@ -195,7 +198,7 @@ try {
     Check 'back to light' (-not $tType.GetField('IsDark').GetValue($null))
     # Tools on/off: a turned-off tool leaves the sidebar and Home, and its built page is disposed
     $views = $form.GetType().GetField('views', [Reflection.BindingFlags]'NonPublic,Instance').GetValue($form)
-    $navNames = { @($nav.Items | ForEach-Object { "$($_.Name)" }) }
+    $navNames = { @($nav.Items | ForEach-Object { if ($_ -is [string]) { $_ } else { "$($_.Name)" } }) }
     $null = Open-Tool 'Colour Picker'
     $cpKey = @($views.Keys | Where-Object { $_.Name -eq 'Colour Picker' })[0]; $cpView = $views[$cpKey]
     Check 'colour picker page built' ($cpView -ne $null)
@@ -210,6 +213,51 @@ try {
     Check 'disabled tools reload' ($sType.GetField('DisabledTools').GetValue($null).Contains('Colour Picker'))
     (Find-Ctl $form { param($x) $x -is [Windows.Forms.CheckBox] -and $x.Name -eq 'tool:Colour Picker' }).Checked = $true; Pump 300
     Check 're-enabled tool back in sidebar' ((& $navNames) -contains 'Colour Picker')
+    # Whole-group switch: heading check box turns every tool of the category off/on with one save; mixed shows Indeterminate
+    $cpBox = Find-Ctl $form { param($x) $x -is [Windows.Forms.CheckBox] -and $x.Name -eq 'tool:Colour Picker' }
+    $grpFlow = $cpBox.Parent; $head = $grpFlow.Controls[0]
+    $members = @($grpFlow.Controls | Where-Object { $_.Name -like 'tool:*' })
+    Check 'group heading is a check box' ($head -is [Windows.Forms.CheckBox] -and $head.Name -like 'group:*' -and $head.CheckState -eq 'Checked')
+    [Windows.Forms.CheckBox].GetMethod("OnClick", [Reflection.BindingFlags]"NonPublic,Instance").Invoke($head, @([EventArgs]::Empty)); Pump 300
+    Check 'group off turns every member off' (@($members | Where-Object { $_.Checked }).Count -eq 0 -and $head.CheckState -eq 'Unchecked')
+    $dis = $sType.GetField('DisabledTools').GetValue($null)
+    Check 'group off disables every tool' (@($members | Where-Object { -not $dis.Contains($_.Name.Substring(5)) }).Count -eq 0)
+    $members[0].Checked = $true; Pump 200
+    Check 'mixed group shows indeterminate' ($head.CheckState -eq 'Indeterminate')
+    [Windows.Forms.CheckBox].GetMethod("OnClick", [Reflection.BindingFlags]"NonPublic,Instance").Invoke($head, @([EventArgs]::Empty)); Pump 300
+    Check 'group on turns every member on' (@($members | Where-Object { -not $_.Checked }).Count -eq 0 -and $head.CheckState -eq 'Checked')
+    Check 'group on saved' (-not ((Get-Content $sFile) -match '^disabledTools=.*Colour Picker'))
+    # Text size: saved as textScale=, reloads, and theme fonts derive from it
+    $sType.GetField('TextScaleNext').SetValue($null, 130); $sType.GetMethod('SaveQuietly').Invoke($null, @())
+    Check 'text size saved' ((Get-Content $sFile) -contains 'textScale=130')
+    $sType.GetField('TextScale').SetValue($null, 100); $sType.GetField('TextScaleNext').SetValue($null, 100); $sType.GetMethod('Load').Invoke($null, @())
+    Check 'text size reloads' ($sType.GetField('TextScale').GetValue($null) -eq 130 -and $sType.GetField('TextScaleNext').GetValue($null) -eq 130)
+    $tType = $asm.GetType('Konbini.Theme'); $pt = $tType.GetMethod('Pt')
+    Check 'Theme.Pt scales with text size' ([math]::Abs($pt.Invoke($null, @([single]10)) - 13) -lt 0.01)
+    $sType.GetField('TextScale').SetValue($null, 100); $sType.GetField('TextScaleNext').SetValue($null, 100); $sType.GetMethod('SaveQuietly').Invoke($null, @())
+    Check 'theme fonts derive from the size' ([math]::Abs($tType.GetField('Body').GetValue($null).SizeInPoints - $pt.Invoke($null, @([single]9.5))) -lt 0.01)
+    Check 'text size combo and restart row exist' ((Find-Ctl $form { param($x) $x.Name -eq 'textScale' }) -ne $null)
+    # No folder paths as text: buttons open them instead
+    Check 'open settings/components folder buttons' ((Find-Ctl $form { param($x) $x.Name -eq 'openSettingsFolder' }) -ne $null -and (Find-Ctl $form { param($x) $x.Name -eq 'openComponentsFolder' }) -ne $null)
+    $dataDir = Split-Path $sFile
+    Check 'settings page prints no folder path' ((Find-Ctl $form { param($x) $x -is [Windows.Forms.Label] -and $x.Text -like "*$dataDir*" }) -eq $null)
+    # Favourites: own group at the top in the user's order, moved out of their category, saved and reloaded
+    $favs = $sType.GetField('FavoriteTools').GetValue($null)
+    $setFav = $form.GetType().GetMethod('SetFavorite', [Reflection.BindingFlags]'NonPublic,Instance')
+    $moveFav = $form.GetType().GetMethod('MoveFavorite', [Reflection.BindingFlags]'NonPublic,Instance')
+    $tool = { param($n) @($form.GetType().GetField('tools', [Reflection.BindingFlags]'NonPublic,Instance').GetValue($form) | Where-Object { $_.Name -eq $n })[0].psobject.BaseObject }
+    $setFav.Invoke($form, @((& $tool 'Merge PDF'), $true)); $setFav.Invoke($form, @((& $tool 'Icon Maker'), $true)); Pump 200
+    $n = & $navNames
+    Check 'favourites group first' ($n[1] -like '*FAVOURITES' -and $n[2] -eq 'Merge PDF' -and $n[3] -eq 'Icon Maker') ($n[0..4] -join ', ')
+    Check 'favourite listed once' (@($n | Where-Object { $_ -eq 'Icon Maker' }).Count -eq 1)
+    $moveFav.Invoke($form, @((& $tool 'Icon Maker'), 0)); Pump 200
+    $n = & $navNames
+    Check 'favourites reorder' ($n[2] -eq 'Icon Maker' -and $n[3] -eq 'Merge PDF') ($n[0..4] -join ', ')
+    Check 'favourites saved in order' ((Get-Content $sFile) -contains 'favoriteTools=Icon Maker|Merge PDF')
+    $favs.Clear(); $sType.GetMethod('Load').Invoke($null, @())
+    Check 'favourites reload' (($favs -join '|') -eq 'Icon Maker|Merge PDF')
+    $setFav.Invoke($form, @((& $tool 'Icon Maker'), $false)); $setFav.Invoke($form, @((& $tool 'Merge PDF'), $false)); Pump 200
+    Check 'no favourites, no group' (-not ((& $navNames) | Where-Object { $_ -like '*FAVOURITES' }))
 } finally {
     if ($backup) { [IO.File]::WriteAllBytes($sFile, $backup) } elseif (Test-Path $sFile) { Remove-Item $sFile }
 }

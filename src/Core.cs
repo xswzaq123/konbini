@@ -11,6 +11,9 @@ using System.Windows.Forms;
 namespace Konbini
 {
     // Every tool in the library implements this. Register new tools in ToolRegistry.
+    /// <summary>A page that isn't a BatchImagePanel but can be mid-run (the busy guard and tool switch-off respect it).</summary>
+    public interface IBusy { bool Busy { get; } }
+
     public interface ITool
     {
         string Name { get; }
@@ -35,9 +38,12 @@ namespace Konbini
                 new VerticalReframeTool(),
                 new VideoUpscalerTool(),
                 new AudioCleanupTool(),
+                new YtDownloaderTool(),
                 new ThumbnailHelperTool(),
                 new ColourPickerTool(),
                 new IconMakerTool(),
+                new QrMakerTool(),
+                new FreeGamesTool(),
                 new MergePdfTool(),
                 new CompressPdfTool(),
                 new ImageToPdfTool(),
@@ -370,8 +376,10 @@ namespace Konbini
         {
             // Item count decides whether the vertical scrollbar shows; refit columns once it has.
             if (List.IsHandleCreated) List.BeginInvoke((Action)FitColumns);
+            if (runBtn != null && !Busy) runTip.SetToolTip(runBtn, List.Items.Count == 0 ? "Add some " + noun + "s first" : null);
             var h = ItemsChanged; if (h != null) h(this, EventArgs.Empty);
         }
+        private readonly ToolTip runTip = Theme.Tip();
 
         // Last column fills the visible width (excluding any vertical scrollbar) so the list never scrolls sideways.
         private void FitColumns()
@@ -437,6 +445,8 @@ namespace Konbini
         private static bool CanDrop { get { return Thread.CurrentThread.GetApartmentState() == ApartmentState.STA; } }
         public string DetailsHeader { set { List.Columns[1].Text = value; List.Columns[1].Width = 200; List.Columns[1].Tag = 200; FitColumns(); } }
         public string[] Files { get { return files.ToArray(); } }
+        /// <summary>How many files are in the batch (no array copy).</summary>
+        public int Count { get { return files.Count; } }
         /// <summary>Files in the order shown in the list.</summary>
         public string[] OrderedFiles { get { return List.Items.Cast<ListViewItem>().Select(i => (string)i.Tag).ToArray(); } }
 
@@ -488,7 +498,7 @@ namespace Konbini
         private Button addFilesBtn;
         private string noun = "image";
         // What the list holds ("image", "file"): used in button and status text.
-        public string Noun { get { return noun; } set { noun = value; addFilesBtn.Text = "Add " + value + "s…"; if (dropHint != null) dropHint.Text = "Drag & drop " + value + "s or folders here"; UpdateStatus(); } }
+        public string Noun { get { return noun; } set { noun = value; addFilesBtn.Text = "Add " + value + "s…"; if (dropHint != null) dropHint.Text = "Drag & drop " + value + "s or folders here, or press Add " + value + "s…"; UpdateStatus(); } }
 
         private TableLayoutPanel root;
         private Card listCard;
@@ -522,14 +532,14 @@ namespace Konbini
             Controls.Add(root);
 
             // Toolbar
-            var bar = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6) };
+            var bar = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, Theme.Space(2)) };
             var addFiles = addFilesBtn = Theme.SecondaryButton("Add images…");
             var addFolder = Theme.SecondaryButton("Add folder…");
             var remove = Theme.SecondaryButton("Remove selected");
             var clear = Theme.SecondaryButton("Clear");
             var listViewBtn = Theme.SecondaryButton("☰ List");
             var thumbViewBtn = Theme.SecondaryButton("▦ Thumbnails");
-            listViewBtn.Margin = new Padding(24, 3, 3, 3);
+            listViewBtn.Margin = new Padding(Theme.Space(5), 3, 3, 3);
             bar.Controls.AddRange(new Control[] { addFiles, addFolder, remove, clear, listViewBtn, thumbViewBtn });
             toolbarButtons.AddRange(new[] { addFiles, addFolder, remove, clear });
             root.Controls.Add(bar, 0, 0);
@@ -597,7 +607,7 @@ namespace Konbini
             Settings.Changed += onSettings;
             Disposed += delegate { Settings.Changed -= onSettings; };
 
-            var hint = new Label { Text = "Drag & drop images or folders here", ForeColor = Theme.Muted, AutoSize = true,
+            var hint = new Label { Text = "Drag & drop images or folders here, or press Add images…", ForeColor = Theme.Muted, AutoSize = true,
                 BackColor = Theme.Card, UseMnemonic = false, Tag = Theme.MutedTag };
             List.Controls.Add(hint);
             List.Resize += delegate { hint.Location = new Point((List.Width - hint.Width) / 2, List.Height / 2); };
@@ -605,8 +615,9 @@ namespace Konbini
 
             // Options + output
             var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 8, 0, 0) };
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+            int optShare = 55 + (Settings.TextScale - 100) / 5;   // bigger text needs more room for the options
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, optShare));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100 - optShare));
 
             var optBox = new Card { Title = "Options", Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 0, 6, 0) };
             options.Dock = DockStyle.Fill;
@@ -810,7 +821,7 @@ namespace Konbini
                         try { desc = Describe(f); } catch (Exception ex) { desc = "Error: " + ex.Message; }
                         if (thumb == null) thumb = ImageUtil.IconThumb(f, ThumbSize);
                     }
-                    if (IsDisposed) return;
+                    if (IsDisposed) { if (thumb != null) thumb.Dispose(); return; }
                     bool post;
                     lock (thumbDone) { thumbDone.Enqueue(Tuple.Create(f, thumb, size, desc)); post = !thumbFlushPosted; thumbFlushPosted = true; }
                     if (post)
@@ -915,6 +926,7 @@ namespace Konbini
                     if (itemsByPath.TryGetValue(src, out it) && it.ListView != null) it.SubItems[3].Text = text;
                     // Also in the status line, so long jobs visibly move in thumbnail view too.
                     if (Busy && !cancelRequested) status.Text = Path.GetFileName(src) + " · " + text;
+                    NotePartial(src, text);
                 }));
             }
             catch (InvalidOperationException) { }
@@ -952,6 +964,27 @@ namespace Konbini
 
         /// <summary>Raised on the UI thread after each file: (files done, total).</summary>
         public event Action<int, int> RunProgress;
+        /// <summary>Overall progress 0..1 including the part of files still running (from "40%" / "3 of 10" reports); UI thread.</summary>
+        public event Action<double> RunFraction;
+        private int doneFiles, runTotal = 1;
+        private readonly Dictionary<string, int> partial = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private static readonly System.Text.RegularExpressions.Regex pctRx = new System.Text.RegularExpressions.Regex(@"(\d{1,3})\s*%"),
+            ofRx = new System.Text.RegularExpressions.Regex(@"(\d+)\s+of\s+(\d+)");
+        private void UpdateBar()
+        {
+            int sum = doneFiles * 100; foreach (var v in partial.Values) sum += v;
+            progress.Maximum = runTotal * 100; progress.Value = Math.Min(progress.Maximum, sum);
+            if (RunFraction != null) RunFraction(progress.Value / (double)progress.Maximum);
+        }
+        private void NotePartial(string src, string text)
+        {
+            if (!Busy || string.IsNullOrEmpty(text)) return;
+            int pc = -1; var m = pctRx.Match(text);
+            if (m.Success) pc = int.Parse(m.Groups[1].Value);
+            else { m = ofRx.Match(text); if (m.Success) { int a = int.Parse(m.Groups[1].Value), b = int.Parse(m.Groups[2].Value); if (b > 0) pc = a * 100 / b; } }
+            if (pc < 0) return;
+            partial[src] = Math.Max(0, Math.Min(99, pc)); UpdateBar();
+        }
         /// <summary>Raised on the UI thread when a run ends: (succeeded, failed, stopped early).</summary>
         public event Action<int, int, bool> RunCompleted;
         /// <summary>Output files written by the last run.</summary>
@@ -972,14 +1005,30 @@ namespace Konbini
             return ex.Message;
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (thumbs != null) thumbs.Dispose();
+                if (runTip != null) runTip.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
         private void RemoveItems(IList<ListViewItem> toRemove)
         {
             List.BeginUpdate();
-            foreach (var it in toRemove)
-            {
-                string f = (string)it.Tag;
-                files.Remove(f); itemsByPath.Remove(f); sizesByPath.Remove(f); List.Items.Remove(it);
+            if (toRemove.Count >= List.Items.Count)
+            {   // everything goes: one O(n) clear instead of n removals that each search the list
+                foreach (var it in toRemove) { string f = (string)it.Tag; files.Remove(f); itemsByPath.Remove(f); sizesByPath.Remove(f); }
+                List.Items.Clear();
             }
+            else
+                foreach (var it in toRemove)
+                {
+                    string f = (string)it.Tag;
+                    files.Remove(f); itemsByPath.Remove(f); sizesByPath.Remove(f); List.Items.Remove(it);
+                }
             List.EndUpdate();
             if (List.Items.Count == 0) { thumbs.Images.Clear(); thumbIndex.Clear(); thumbUsed = 0; } // safe only when no item references an index
             UpdateStatus();
@@ -1010,13 +1059,13 @@ namespace Konbini
 
         private void Run()
         {
-            if (List.Items.Count == 0) { MessageBox.Show(this, "Add some " + noun + "s first.", "Konbini"); return; }
+            if (List.Items.Count == 0) { Theme.Message(this, "Add some " + noun + "s first.", "Konbini"); return; }
             // BeforeRun may throw OperationCanceledException to abort (e.g. after telling the user what's missing).
             try { if (BeforeRun != null) BeforeRun(); } catch (OperationCanceledException) { return; }
             string dir = sameFolder.Checked ? null : outDir.Text.Trim();
             string sfx = suffix.Text;
             if (sfx.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-            { MessageBox.Show(this, "The file name suffix contains characters that aren't allowed in file names.", "Konbini"); return; }
+            { Theme.Message(this, "The file name suffix contains characters that aren't allowed in file names.", "Konbini"); return; }
             if (dir != null)
             {
                 try
@@ -1025,10 +1074,10 @@ namespace Konbini
                     string probe = Path.Combine(dir, ".konbini-write-test-" + Guid.NewGuid().ToString("N"));
                     File.WriteAllBytes(probe, new byte[0]); File.Delete(probe);
                 }
-                catch (Exception ex) { MessageBox.Show(this, "Can't save to the output folder:\n" + FriendlyError(ex), "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                catch (Exception ex) { Theme.Message(this, "Can't save to the output folder:\n" + FriendlyError(ex), "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             }
             if (WarnOnEmptySuffix && dir == null && string.IsNullOrEmpty(sfx) &&
-                MessageBox.Show(this, "No suffix is set, so originals with the same format will be overwritten. Continue?",
+                Theme.Message(this, "No suffix is set, so originals with the same format will be overwritten. Continue?",
                     "Konbini", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             allowOverwrite = WarnOnEmptySuffix && dir == null && string.IsNullOrEmpty(sfx);
             cancelRequested = false; closeWhenStopped = false;
@@ -1036,7 +1085,7 @@ namespace Konbini
 
             var items = List.Items.Cast<ListViewItem>().Select(i => new KeyValuePair<ListViewItem, string>(i, (string)i.Tag)).ToList();
             foreach (var kv in items) kv.Key.SubItems[3].Text = "Waiting…";
-            SetBusy(true); progress.Maximum = items.Count; progress.Value = 0;
+            SetBusy(true); doneFiles = 0; runTotal = Math.Max(1, items.Count); partial.Clear(); UpdateBar();
             status.Text = "Processing…";
             int ok = 0, fail = 0;
             var proc = Process;
@@ -1066,7 +1115,7 @@ namespace Konbini
                         itemOutputs.Value = null;
                     }
                     string r = result;
-                    try { BeginInvoke((Action)(() => { kv.Key.SubItems[3].Text = r; kv.Key.ToolTipText = src + "\n" + r; progress.Value++; if (RunProgress != null) RunProgress(progress.Value, progress.Maximum); })); }
+                    try { BeginInvoke((Action)(() => { kv.Key.SubItems[3].Text = r; kv.Key.ToolTipText = src + "\n" + r; partial.Remove(src); doneFiles++; UpdateBar(); if (RunProgress != null) RunProgress(doneFiles, runTotal); })); }
                     catch (InvalidOperationException) { }
                 });
                 // Give the memory back now the batch is done (still on the worker thread, so the UI doesn't stall).
@@ -1102,7 +1151,7 @@ namespace Konbini
                     string baseOut = Path.Combine(dir ?? Path.GetDirectoryName(first), Path.GetFileNameWithoutExtension(first) + sfx);
                     result = procAll(paths, baseOut, done =>
                     {
-                        try { BeginInvoke((Action)(() => { progress.Value = Math.Min(progress.Maximum, done); if (RunProgress != null) RunProgress(progress.Value, progress.Maximum); })); }
+                        try { BeginInvoke((Action)(() => { doneFiles = Math.Min(runTotal, done); partial.Clear(); UpdateBar(); if (RunProgress != null) RunProgress(doneFiles, runTotal); })); }
                         catch (InvalidOperationException) { }
                     });
                 }
@@ -1121,7 +1170,7 @@ namespace Konbini
                         if (cancelled && closeWhenStopped) { var form = FindForm(); if (form != null) form.Close(); return; }
                         string secs = " in " + (sw.ElapsedMilliseconds / 1000.0).ToString("0.0") + " s.";
                         status.Text = cancelled ? "Stopped." : error != null ? "Failed: " + error : "Done: " + result + secs;
-                        if (error != null) MessageBox.Show(this, error, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        if (error != null) Theme.Message(this, error, "Konbini", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         if (RunCompleted != null) RunCompleted(error == null && !cancelled ? 1 : 0, error != null ? 1 : 0, cancelled);
                     }));
                 }
@@ -1139,7 +1188,38 @@ namespace Konbini
 
         /// <summary>Wraps a TextBox so it can be as tall as the buttons beside it. Add the returned control to the layout
         /// instead of the box; the box keeps its events and text.</summary>
-        public static FramedInput Frame(TextBox tb) { return new FramedInput(tb); }
+        public static InputFrame Frame(TextBox tb) { return new InputFrame(tb); }
+
+        /// <summary>Gives every single-line TextBox under root (that sits in a table or flow layout) the rounded
+        /// InputFrame, in its place, at the control height. The boxes stay the same objects, so fields and lookups still work.</summary>
+        public static void FrameBoxes(Control root)
+        {
+            var found = new List<TextBox>();
+            Action<Control> walk = null;
+            walk = c =>
+            {
+                foreach (Control k in c.Controls)
+                {
+                    var tb = k as TextBox;
+                    if (tb != null && !tb.Multiline && (c is TableLayoutPanel || c is FlowLayoutPanel)) found.Add(tb);
+                    else if (!(k is InputFrame) && !(k is NumBox)) walk(k);
+                }
+            };
+            walk(root);
+            foreach (var tb in found)
+            {
+                var parent = tb.Parent; var tlp = parent as TableLayoutPanel;
+                int col = 0, row = 0, cs = 1, rs = 1;
+                if (tlp != null) { col = tlp.GetColumn(tb); row = tlp.GetRow(tb); cs = tlp.GetColumnSpan(tb); rs = tlp.GetRowSpan(tb); }
+                int idx = parent.Controls.GetChildIndex(tb);
+                var f = new InputFrame(tb);
+                f.Anchor = tb.Anchor; tb.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+                f.Height = Math.Max(Theme.ControlHeight, tb.Height + Theme.Space(2));
+                parent.Controls.Add(f);
+                parent.Controls.SetChildIndex(f, idx);
+                if (tlp != null) { tlp.SetCellPosition(f, new TableLayoutPanelCellPosition(col, row)); tlp.SetColumnSpan(f, cs); tlp.SetRowSpan(f, rs); }
+            }
+        }
 
         /// <summary>Grey placeholder text shown while the box is empty.</summary>
         public static void Cue(TextBox tb, string cue)
@@ -1221,9 +1301,13 @@ namespace Konbini
         /// <summary>Call when a batch starts: keeps the models loaded while it runs.</summary>
         public static void RunStarting()
         {
-            Interlocked.Increment(ref running);
-            unloadTimer.Change(Timeout.Infinite, Timeout.Infinite);
+            lock (unloadLock)   // waits for an unload already in progress, so it can't pull the models out from under this run
+            {
+                Interlocked.Increment(ref running);
+                unloadTimer.Change(Timeout.Infinite, Timeout.Infinite);
+            }
         }
+        private static readonly object unloadLock = new object();
 
         /// <summary>Call when a batch ends: frees its buffers now and the AI models once the app has been idle a minute.</summary>
         public static void ReleaseAfterRun()
@@ -1235,9 +1319,12 @@ namespace Konbini
 
         private static void UnloadModels()
         {
-            if (Volatile.Read(ref running) > 0) return;
-            try { Konbini.Upscale.AiUpscaler.Unload(); } catch { }
-            try { Konbini.BgRemove.BackgroundRemover.Unload(); } catch { }
+            lock (unloadLock)
+            {
+                if (Volatile.Read(ref running) > 0) return;
+                try { Konbini.Upscale.AiUpscaler.Unload(); } catch { }
+                try { Konbini.BgRemove.BackgroundRemover.Unload(); } catch { }
+            }
             Compact();
         }
 

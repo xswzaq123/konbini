@@ -52,6 +52,13 @@ namespace Konbini.Thumbs
         public static ThumbReport Analyse(string path, Func<bool> cancelled)
         {
             var r = new ThumbReport { Path = path };
+            bool ok = false;
+            try { AnalyseInto(r, path, cancelled); ok = true; return r; }
+            finally { if (!ok) r.Dispose(); }   // cancelled or failed: don't leak the canvas
+        }
+
+        private static void AnalyseInto(ThumbReport r, string path, Func<bool> cancelled)
+        {
             r.FileBytes = new FileInfo(path).Length;
             using (var src = ImageUtil.Load(path))
             {
@@ -94,7 +101,6 @@ namespace Konbini.Thumbs
             if (cancelled()) throw new OperationCanceledException();
 
             Judge(r);
-            return r;
         }
 
         private static string Norm(string s) { return new string(s.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant(); }
@@ -144,6 +150,8 @@ namespace Konbini.Thumbs
             var list = new List<Rectangle>();
             if (!Windows.Media.FaceAnalysis.FaceDetector.IsSupported) return list;
             var det = WinRT.Await(Windows.Media.FaceAnalysis.FaceDetector.CreateAsync());
+            try
+            {
             byte[] png;
             using (var ms = new MemoryStream()) { canvas.Save(ms, ImageFormat.Png); png = ms.ToArray(); }
             using (var stream = WinRT.FromBytes(png))
@@ -153,6 +161,8 @@ namespace Konbini.Thumbs
                     foreach (var f in WinRT.Await(det.DetectFacesAsync(sb)))
                         list.Add(new Rectangle((int)f.FaceBox.X, (int)f.FaceBox.Y, (int)f.FaceBox.Width, (int)f.FaceBox.Height));
             }
+            }
+            finally { WinRT.Release(det); }
             return list.OrderByDescending(f => f.Width * f.Height).ToList();
         }
 
