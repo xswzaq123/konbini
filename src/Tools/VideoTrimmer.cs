@@ -96,7 +96,7 @@ namespace Konbini
                 {
                     panel.ReportProgress(src, "Trimming…");
                     Trim.Run(src, tmp, r[0], r[1], precise, info, pc => panel.ReportProgress(src, "Trimming " + pc + "%"), () => panel.CancelRequested);
-                    if (File.Exists(outPath)) File.Delete(outPath); // only possible when the user confirmed overwriting
+                    if (File.Exists(outPath)) File.Replace(tmp, outPath, null); else // overwrite only after the user confirmed; Replace keeps the original if it fails
                     File.Move(tmp, outPath);
                 }
                 finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }

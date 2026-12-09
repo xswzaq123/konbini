@@ -189,7 +189,7 @@ namespace Konbini
                         () => panel.CancelRequested, out warning);
                     if (outcome == VideoCompress.Outcome.Compressed)
                     {
-                        if (File.Exists(outPath)) File.Delete(outPath); // only possible when the user confirmed overwriting
+                        if (File.Exists(outPath)) File.Replace(tmp, outPath, null); else // overwrite only after the user confirmed; Replace keeps the original if it fails
                         File.Move(tmp, outPath);
                     }
                 }

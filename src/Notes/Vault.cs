@@ -74,7 +74,12 @@ namespace Konbini.Notes
             return p;
         }
 
-        public string Read(string rel) { return File.ReadAllText(Full(rel), Encoding.UTF8); }
+        public string Read(string rel)
+        {
+            var bytes = File.ReadAllBytes(Full(rel));
+            try { return new UTF8Encoding(false, true).GetString(bytes).TrimStart('﻿'); }
+            catch (DecoderFallbackException) { return Encoding.Default.GetString(bytes); }   // an old ANSI note keeps its accents
+        }
 
         /// <summary>Atomic save: write a temp file next to it, then swap it in, so a crash or full disk never leaves half a note.</summary>
         public void Write(string rel, string text)
@@ -238,6 +243,7 @@ namespace Konbini.Notes
                 FileSystemEventHandler h = (s, e) => Report(e.FullPath);
                 watcher.Changed += h; watcher.Created += h; watcher.Deleted += h;
                 watcher.Renamed += (s, e) => Report(e.FullPath);
+                watcher.Error += (s, e) => { var eh = ChangedOutside; if (eh != null) eh(null); };   // buffer overflow etc.: refresh the tree
                 watcher.EnableRaisingEvents = true;
             }
             catch (Exception) { watcher = null; }   // e.g. a network folder that can't be watched; manual refresh still works

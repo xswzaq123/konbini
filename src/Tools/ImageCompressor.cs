@@ -101,7 +101,13 @@ namespace Konbini
                     File.Copy(src, outPath, true);
                 return "Already small enough, kept original (" + ImageUtil.FormatBytes(before) + ")";
             }
-            File.WriteAllBytes(outPath, data);
+            var tmpOut = outPath + ".konbini-tmp";
+            try
+            {
+                File.WriteAllBytes(tmpOut, data);
+                if (File.Exists(outPath)) File.Replace(tmpOut, outPath, null); else File.Move(tmpOut, outPath);
+            }
+            finally { try { if (File.Exists(tmpOut)) File.Delete(tmpOut); } catch { } }
             double saved = 100.0 * (before - after) / Math.Max(1, before);
             string r = ImageUtil.FormatBytes(before) + " → " + ImageUtil.FormatBytes(after) +
                    "  (" + (saved >= 0 ? "-" + saved.ToString("0") + "%" : "+" + (-saved).ToString("0") + "%") + ")";

@@ -53,7 +53,7 @@ namespace Konbini.Notes
             return doc;
         }
 
-        static readonly Regex Heading = new Regex(@"^(#{1,6})\s+(.*?)\s*#*\s*$");
+        static readonly Regex Heading = new Regex(@"^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$");
         static readonly Regex BulletRx = new Regex(@"^(\s*)[-*+]\s+(\[( |x|X)\]\s+)?(.*)$");
         static readonly Regex NumberRx = new Regex(@"^(\s*)\d{1,9}[.)]\s+(.*)$");
         static readonly Regex ImageRx = new Regex(@"^!\[[^\]]*\]\(assets/[^)\r\n]+\.svg\)\s*$");

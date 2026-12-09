@@ -138,7 +138,16 @@ namespace Konbini.Notes
                 bool root; var f = DropFolder(tree.PointToClient(new Point(e.X, e.Y)), node, out root);
                 if (!root && f == null) return;
                 string folder = root ? "" : Rel(f);
-                Try(() => { var moved = vault.Move(Rel(node), folder); if (!IsDir(node) && Rel(node) == current) current = moved; RefreshTree(); });
+                var oldRel = Rel(node);
+                if (string.Equals(Path.GetDirectoryName(oldRel) ?? "", folder, StringComparison.OrdinalIgnoreCase)) return;   // already there
+                if (current != null && (current.Equals(oldRel, StringComparison.OrdinalIgnoreCase) || current.StartsWith(oldRel + "\\", StringComparison.OrdinalIgnoreCase)) && !FlushOrWarn()) return;
+                Try(() =>
+                {
+                    var moved = vault.Move(oldRel, folder);
+                    if (current != null && (current.Equals(oldRel, StringComparison.OrdinalIgnoreCase) || current.StartsWith(oldRel + "\\", StringComparison.OrdinalIgnoreCase)))
+                    { current = moved + current.Substring(oldRel.Length); titleLbl.Text = Path.GetFileNameWithoutExtension(current); }
+                    RefreshTree();
+                });
             };
             tree.DrawNode += DrawTreeNode;
             tree.AfterSelect += delegate { tree.Invalidate(); };
@@ -296,7 +305,7 @@ namespace Konbini.Notes
 
         void SetVault(string root)
         {
-            Flush();
+            if (!FlushOrWarn()) return;
             if (vault != null) { vault.Dispose(); vault = null; }
             current = null; editor.Visible = false; HideInspector();
             if (!string.IsNullOrEmpty(root) && Directory.Exists(root))
@@ -352,12 +361,18 @@ namespace Konbini.Notes
 
         static void Explore(string path) { try { Shell.OpenFolder(path); } catch { } }
 
-        void OnChangedOutside(string rel)
+        void OnChangedOutside(string full)
         {
             if (Sidebar.IsDisposed || !Sidebar.IsHandleCreated) return;
-            Sidebar.BeginInvoke((Action)delegate
+            try
             {
+              Sidebar.BeginInvoke((Action)delegate
+              {
+                var v = vault;
+                if (v == null) return;
                 treeTimer.Stop(); treeTimer.Start();
+                string rel = null;
+                try { if (full != null) rel = v.Rel(full); } catch (Exception) { }
                 if (rel == null || current == null || !rel.Equals(current, StringComparison.OrdinalIgnoreCase)) return;
                 if (!File.Exists(vault.Full(current))) { savedLbl.Text = "This note was moved or deleted outside Konbini."; return; }
                 string text; try { text = vault.Read(current); } catch (IOException) { return; }
@@ -370,7 +385,9 @@ namespace Konbini.Notes
                 dirty = false; saveTimer.Stop();
                 editor.Document = MarkdownIO.Parse(text);
                 savedLbl.Text = "Reloaded: changed by another app.";
-            });
+              });
+            }
+            catch (InvalidOperationException) { }
         }
 
         // ================= tree =================
@@ -710,7 +727,7 @@ namespace Konbini.Notes
         {
             if (vault == null || selecting) return;
             if (current != null && current.Equals(rel, StringComparison.OrdinalIgnoreCase)) { SelectCurrent(); Raise(); return; }
-            Flush();
+            if (!FlushOrWarn()) return;
             string text;
             try { text = vault.Read(rel); }
             catch (Exception ex)
@@ -794,22 +811,31 @@ namespace Konbini.Notes
         void Raise() { var h = NoteOpened; if (h != null) h(this, EventArgs.Empty); }
 
         /// <summary>Saves the open note now if it has unsaved changes (autosave, switching notes or workspaces, closing).</summary>
-        public void Flush()
+        public bool Flush()
         {
             saveTimer.Stop();
-            if (!dirty || current == null || vault == null) return;
+            if (!dirty || current == null || vault == null) return true;
             try
             {
                 DrawAssets.Sync(editor.Document, current, vault);
                 vault.Write(current, MarkdownIO.Write(editor.Document));
                 dirty = false;
                 savedLbl.Text = "Saved " + DateTime.Now.ToString("t");
+                return true;
             }
             catch (Exception ex)
             {
-                if (!(ex is IOException || ex is UnauthorizedAccessException)) throw;
                 savedLbl.Text = "Not saved: " + ex.Message;
+                return false;
             }
+        }
+
+        /// <summary>Flush before leaving the open note; on failure tells the user and returns false so the caller keeps the note open.</summary>
+        bool FlushOrWarn()
+        {
+            if (Flush()) return true;
+            Theme.Message(Sidebar.FindForm(), "The open note couldn't be saved, so it stays open. " + savedLbl.Text, "Notes", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
         }
 
         void LoadBacklinks()

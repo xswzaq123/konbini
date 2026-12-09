@@ -92,7 +92,7 @@ namespace Konbini.Notes
 
         // ================= reading =================
 
-        static readonly Regex ColRx = new Regex(@"^#{1,6}\s+(.*?)\s*#*\s*$");
+        static readonly Regex ColRx = new Regex(@"^#{1,6}\s+(.*?)(?:\s+#+)?\s*$");
         static readonly Regex CardRx = new Regex(@"^[-*+]\s+(?:\[( |x|X)\]\s*)?(.*)$");
         static readonly Regex LabelTail = new Regex(@"(^|\s)#(red|orange|yellow|green|teal|blue|purple|pink|grey|gray)$", RegexOptions.IgnoreCase);
         static readonly Regex DateTail = new Regex(@"(^|\s)@(\d{4}-\d{2}-\d{2})$");

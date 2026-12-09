@@ -160,7 +160,7 @@ namespace Konbini
                         "Frame " + pr.Done.ToString("N0") + " / " + pr.Total.ToString("N0") +
                         (pr.Fps > 0 ? " · " + (pr.Fps < 10 ? pr.Fps.ToString("0.0") : pr.Fps.ToString("0")) + " fps · " + VideoCompress.FormatDuration(Math.Max(1, pr.SecondsLeft)) + " left" : "")),
                         () => panel.CancelRequested);
-                    if (File.Exists(outPath)) File.Delete(outPath); // only possible when the user confirmed overwriting
+                    if (File.Exists(outPath)) File.Replace(tmp, outPath, null); else // overwrite only after the user confirmed; Replace keeps the original if it fails
                     File.Move(tmp, outPath);
                 }
                 finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
